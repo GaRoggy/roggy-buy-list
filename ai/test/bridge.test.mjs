@@ -55,6 +55,7 @@ async function fixture(t, opts = {}) {
       short_description: 'Empty porch scene', full_description: 'No person is clearly visible in the snapshot.',
       snapshot_path: 'C:\\Codex\\LocalAgent\\data\\camera_snapshots\\front_door\\front_door_2026-09-30_01-02-03-000000.jpg',
     });
+    if (url.endsWith('/internal/camera/front_door/feedback/interpret')) return result({ ok: true });
     if (url.endsWith('/internal/camera/front_door/frame') || url.includes('/internal/camera/front_door/snapshots/')) {
       return new Response(new Uint8Array([255, 216, 255, 217]), { status: 200, headers: { 'Content-Type': 'image/jpeg' } });
     }
@@ -140,7 +141,10 @@ test('configuration rejects privileged keys, non-loopback Ollama, wildcard origi
 test('no bearer, forged/expired bearer, wrong owner and anonymous users cannot access any AI route', async t => {
   const f = await fixture(t);
   for (const [token, status] of [['', 401], ['forged', 401], ['other', 403], ['anonymous', 403]]) {
-    for (const [path, body] of [['/api/chat', input], ['/api/models', null]]) assert.equal((await f.request(path, body, token)).status, status);
+    for (const [path, body] of [['/api/chat', input], ['/api/models', null],
+      ['/camera/front-door/feedback/interpret', { image_id: 'image-fixture' }]]) {
+      assert.equal((await f.request(path, body, token)).status, status);
+    }
   }
   assert.equal(f.calls.filter(c => c.url.includes('127.0.0.1')).length, 0);
 });
@@ -407,6 +411,14 @@ test('camera traffic uses the local-agent token and strips filesystem paths', as
   const analysisCall = f.calls.find(call => call.url.endsWith('/internal/camera/front_door/analyze'));
   assert.equal(analysisCall.options.method, 'POST');
   assert.equal(analysisCall.options.headers.Authorization, 'Bearer agent-fixture');
+  const feedback = await f.request('/camera/front-door/feedback/interpret', {
+    image_id: 'image-fixture', description_comment: 'The shadow is not a person.',
+  });
+  assert.equal(feedback.status, 200);
+  const feedbackCall = f.calls.find(call => call.url.endsWith('/internal/camera/front_door/feedback/interpret'));
+  assert.equal(feedbackCall.options.method, 'POST');
+  assert.equal(feedbackCall.options.headers.Authorization, 'Bearer agent-fixture');
+  assert.equal(JSON.parse(feedbackCall.options.body).description_comment, 'The shadow is not a person.');
   assert.equal((await f.request('/camera/front-door/analyze', null)).status, 405);
 });
 test('offline Ollama and model failure return safe errors', async t => {

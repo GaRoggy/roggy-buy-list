@@ -314,7 +314,32 @@ function isoField(value: unknown, name: string, required = true): string | null 
   return date.toISOString();
 }
 
-function cameraEventInput(value: unknown): Json {
+function uuidField(value: unknown, name: string): string {
+  const id = textField(value, name, 64, true)!;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    throw new PushError(`${name.toUpperCase()}_INVALID`, 400);
+  }
+  return id;
+}
+
+function enumField<T extends string>(value: unknown, name: string, allowed: readonly T[], required = false): T | null {
+  if (value === undefined || value === null || value === '') {
+    if (required) throw new PushError(`${name.toUpperCase()}_REQUIRED`, 400);
+    return null;
+  }
+  if (typeof value !== 'string' || !allowed.includes(value as T)) {
+    throw new PushError(`${name.toUpperCase()}_INVALID`, 400);
+  }
+  return value as T;
+}
+
+function firstRecord(value: unknown): Json | null {
+  if (!Array.isArray(value) || !value.length) return null;
+  const row = value[0];
+  return row && typeof row === 'object' && !Array.isArray(row) ? row as Json : null;
+}
+
+function cameraEventInput(value: unknown, requireVerifiedPerson = true): Json {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PushError('CAMERA_EVENT_REQUIRED', 400);
   const item = value as Json;
   const cameraId = textField(item.camera_id, 'camera_id', 64, true);
@@ -326,11 +351,15 @@ function cameraEventInput(value: unknown): Json {
   const capturedAt = isoField(item.captured_at, 'captured_at')!;
   const analysis = item.analysis && typeof item.analysis === 'object' && !Array.isArray(item.analysis)
     ? { ...(item.analysis as Json) } : {};
-  if (!hasVerifiedCameraPerson(analysis, snapshotName, capturedAt)) {
+  const verifiedPerson = hasVerifiedCameraPerson(analysis, snapshotName, capturedAt);
+  if (requireVerifiedPerson && !verifiedPerson) {
     throw new PushError('CAMERA_PERSON_EVIDENCE_REQUIRED', 400);
   }
   delete analysis.snapshot_path;
   if (JSON.stringify(analysis).length > 24000) throw new PushError('ANALYSIS_TOO_LARGE', 400);
+  const imageHash = textField(item.image_sha256, 'image_sha256', 64, true)!;
+  if (!/^[0-9a-f]{64}$/.test(imageHash)) throw new PushError('IMAGE_SHA256_INVALID', 400);
+  const sourceEventId = textField(item.source_event_id, 'source_event_id', 160) || eventKey;
   return {
     event_key: eventKey,
     camera_id: cameraId,
@@ -343,16 +372,137 @@ function cameraEventInput(value: unknown): Json {
     summary: textField(item.summary, 'summary', 1000, true)!,
     snapshot_name: snapshotName,
     analysis,
+    source_event_id: sourceEventId,
+    image_sha256: imageHash,
+    camera_captured_at: isoField(item.camera_captured_at, 'camera_captured_at', false),
+    capture_requested_at: isoField(item.capture_requested_at, 'capture_requested_at', false),
+    frame_selection_timestamp: isoField(item.frame_selection_timestamp, 'frame_selection_timestamp', false),
+    capture_timestamp_origin: textField(item.capture_timestamp_origin, 'capture_timestamp_origin', 64) || 'layne_observed_utc',
+    selection_method: textField(item.selection_method, 'selection_method', 80) || 'recorded_frame',
+    verified_person: verifiedPerson,
   };
 }
 
-async function saveCameraEvent(user: User, value: unknown): Promise<Json> {
-  const event = cameraEventInput(value);
-  await db('camera_events?on_conflict=user_id%2Cevent_key', {
+async function saveCameraEvent(user: User, value: unknown, sendNotification: boolean): Promise<Json> {
+  const event = cameraEventInput(value, sendNotification);
+  const eventRows = await db('camera_events?on_conflict=user_id%2Cevent_key', {
     method: 'POST',
-    headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-    body: JSON.stringify([{ ...event, user_id: user.id }]),
+    headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    body: JSON.stringify([{
+      event_key: event.event_key,
+      camera_id: event.camera_id,
+      camera_name: event.camera_name,
+      location: event.location,
+      captured_at: event.captured_at,
+      analysis_completed_at: event.analysis_completed_at,
+      short_description: event.short_description,
+      full_description: event.full_description,
+      summary: event.summary,
+      snapshot_name: event.snapshot_name,
+      analysis: event.analysis,
+      user_id: user.id,
+    }]),
   });
+  const eventRecord = firstRecord(eventRows);
+  if (typeof eventRecord?.id !== 'string') throw new PushError('CAMERA_EVENT_ID_MISSING', 503);
+
+  const sourceEventId = String(event.source_event_id);
+  const activityEventRows = await db('camera_activity_events?on_conflict=user_id%2Ccamera_id%2Csource_event_id', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    body: JSON.stringify([{
+      user_id: user.id,
+      camera_id: event.camera_id,
+      source_event_id: sourceEventId,
+      triggered_at: isoField((event.analysis as Json).triggered_at, 'triggered_at', false),
+      trigger_type: (event.analysis as Json).trigger || null,
+      trigger_evidence: {
+        source: (event.analysis as Json).source || 'unknown',
+        trigger: (event.analysis as Json).trigger || null,
+        home_assistant_state_changed_at: (event.analysis as Json).home_assistant_state_changed_at || null,
+      },
+    }]),
+  });
+  const activityEvent = firstRecord(activityEventRows);
+  if (typeof activityEvent?.id !== 'string') throw new PushError('CAMERA_ACTIVITY_EVENT_ID_MISSING', 503);
+
+  const existingImages = await db(`camera_images?select=image_id,activity_event_id,content_sha256&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.${encodeURIComponent(String(event.camera_id))}&frame_id=eq.${encodeURIComponent(String(event.snapshot_name))}`);
+  const existingImage = firstRecord(existingImages);
+  if (existingImage && (existingImage.activity_event_id !== activityEvent.id
+      || (typeof existingImage.content_sha256 === 'string' && existingImage.content_sha256 !== event.image_sha256))) {
+    throw new PushError('CAMERA_IMAGE_IDENTITY_CONFLICT', 409, {
+      message: 'This frame identifier already points to different visual evidence.',
+      operation: 'camera.image_association', retryable: false,
+    });
+  }
+  const imageRows = await db('camera_images?on_conflict=user_id%2Ccamera_id%2Cframe_id', {
+    method: 'POST',
+    headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    body: JSON.stringify([{
+      user_id: user.id,
+      activity_event_id: activityEvent.id,
+      camera_event_record_id: eventRecord.id,
+      camera_id: event.camera_id,
+      frame_id: event.snapshot_name,
+      snapshot_name: event.snapshot_name,
+      source_event_id: sourceEventId,
+      content_sha256: event.image_sha256,
+      original_image_timestamp: event.camera_captured_at,
+      capture_requested_at: event.capture_requested_at,
+      frame_selection_timestamp: event.frame_selection_timestamp,
+      capture_timestamp_origin: event.capture_timestamp_origin,
+      selection_method: event.selection_method,
+      is_selected: true,
+    }]),
+  });
+  const imageRecord = firstRecord(imageRows);
+  if (typeof imageRecord?.image_id !== 'string') throw new PushError('CAMERA_IMAGE_ID_MISSING', 503);
+  const analysis = event.analysis as Json;
+  const modelName = textField(analysis.inference_model, 'inference_model', 128) || 'unknown';
+  const modelVersion = textField(analysis.model_version, 'model_version', 128) || 'unknown';
+  const visionDescription = {
+    user_id: user.id,
+    image_id: imageRecord.image_id,
+    prediction_kind: 'vision_description',
+    revision: 1,
+    model_name: modelName,
+    model_version: modelVersion,
+    result: { analysis, vision_mode: analysis.vision_mode || null },
+    short_description: event.short_description,
+    full_description: event.full_description,
+    confidence: null,
+    bounding_boxes: [],
+  };
+  const evidence = analysis.detection_evidence && typeof analysis.detection_evidence === 'object'
+    ? analysis.detection_evidence as Json : {};
+  const boxes = Array.isArray(evidence.boxes) ? evidence.boxes : [];
+  const confidences = boxes.flatMap(value => value && typeof value === 'object'
+    && typeof (value as Json).confidence === 'number' ? [(value as Json).confidence as number] : []);
+  const detection = {
+    user_id: user.id,
+    image_id: imageRecord.image_id,
+    prediction_kind: 'image_person_detection',
+    revision: 1,
+    model_name: textField(evidence.detector_id, 'detector_id', 128) || modelName,
+    model_version: textField(evidence.detector_version, 'detector_version', 128) || 'unknown',
+    result: {
+      person_detected: typeof analysis.person_detected === 'boolean' ? analysis.person_detected : null,
+      person_verified: analysis.person_verified === true,
+      people_count: typeof analysis.people_count === 'number' ? analysis.people_count : null,
+      detection_evidence: evidence,
+      analysis_status: analysis.analysis_status || 'pending',
+    },
+    confidence: confidences.length ? Math.max(...confidences) : null,
+    bounding_boxes: boxes,
+  };
+  await db('camera_image_predictions?on_conflict=user_id%2Cimage_id%2Cprediction_kind%2Cmodel_name%2Cmodel_version%2Crevision', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+    body: JSON.stringify([visionDescription, detection]),
+  });
+
+  if (!sendNotification || event.verified_person !== true) {
+    return { ok: true, event_key: event.event_key, event_id: eventRecord.id, image_id: imageRecord.image_id, notification_sent: false };
+  }
   let push: Json;
   try {
     const result = await sendPushNotification(user.id, notificationInput({
@@ -371,7 +521,7 @@ async function saveCameraEvent(user: User, value: unknown): Promise<Json> {
     console.error(JSON.stringify({ event: 'camera_event_push_failed', user_id: user.id, error_code: code, retryable }));
   }
   console.info(JSON.stringify({ event: 'camera_event_persisted', user_id: user.id, event_key: event.event_key }));
-  return { ok: true, event_key: event.event_key, push };
+  return { ok: true, event_key: event.event_key, event_id: eventRecord.id, image_id: imageRecord.image_id, push };
 }
 
 async function cleanupCameraEvents(user: User): Promise<Json> {
@@ -385,6 +535,265 @@ async function cleanupCameraEvents(user: User): Promise<Json> {
     method: 'DELETE', headers: { Prefer: 'return=representation' },
   });
   return { ok: true, removed: (Array.isArray(oldImages) ? oldImages.length : 0) + (Array.isArray(expiredTrash) ? expiredTrash.length : 0) };
+}
+
+async function saveCameraFeedback(user: User, value: unknown): Promise<Json> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PushError('CAMERA_FEEDBACK_REQUIRED', 400);
+  const input = value as Json;
+  const imageId = uuidField(input.image_id, 'image_id');
+  const activityEventId = uuidField(input.activity_event_id, 'activity_event_id');
+  const requestId = input.request_id === undefined ? crypto.randomUUID() : uuidField(input.request_id, 'request_id');
+  const imageHash = textField(input.image_sha256, 'image_sha256', 64, true)!;
+  if (!/^[0-9a-f]{64}$/.test(imageHash)) throw new PushError('IMAGE_SHA256_INVALID', 400);
+  const images = await db(`camera_images?select=image_id,activity_event_id,user_id,content_sha256&image_id=eq.${encodeURIComponent(imageId)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
+  const imageRecord = firstRecord(images);
+  if (!imageRecord) throw new PushError('CAMERA_IMAGE_NOT_FOUND', 404, { retryable: false });
+  if (typeof imageRecord.content_sha256 === 'string' && imageRecord.content_sha256 !== imageHash) {
+    throw new PushError('CAMERA_IMAGE_IDENTITY_CONFLICT', 409, { retryable: false });
+  }
+  if (imageRecord.content_sha256 === null) {
+    await db(`camera_images?image_id=eq.${encodeURIComponent(imageId)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&user_id=eq.${encodeURIComponent(user.id)}&content_sha256=is.null`, {
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ content_sha256: imageHash }),
+    });
+  }
+
+  const personVisibility = enumField(input.person_visibility, 'person_visibility',
+    ['person_visible', 'no_person_visible', 'partially_visible', 'unsure'] as const);
+  const descriptionAccuracy = enumField(input.description_accuracy, 'description_accuracy',
+    ['correct', 'mostly_correct', 'incorrect'] as const);
+  const descriptionComment = textField(input.description_comment, 'description_comment', 1200);
+  const captureEffectiveness = enumField(input.capture_effectiveness, 'capture_effectiveness',
+    ['activity_captured', 'missed_person_or_activity', 'too_early', 'too_late', 'poor_frame', 'unknown'] as const);
+  const captureComment = textField(input.capture_comment, 'capture_comment', 1200);
+  const isDeleted = input.is_deleted === true;
+  if (!isDeleted && !personVisibility && !descriptionAccuracy && !captureEffectiveness
+      && !descriptionComment && !captureComment && input.update_event_feedback !== true) {
+    throw new PushError('CAMERA_FEEDBACK_EMPTY', 400);
+  }
+  const latestRows = await db(`camera_image_feedback_revisions?select=id,revision,person_visibility,description_accuracy,description_comment,capture_effectiveness,capture_comment,is_deleted&user_id=eq.${encodeURIComponent(user.id)}&image_id=eq.${encodeURIComponent(imageId)}&order=revision.desc&limit=1`);
+  const latest = firstRecord(latestRows);
+  const latestEventRows = await db(`camera_event_feedback_revisions?select=id,revision,person_presence,detector_correctness,event_comment,is_deleted&user_id=eq.${encodeURIComponent(user.id)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&order=revision.desc&limit=1`);
+  const latestEvent = firstRecord(latestEventRows);
+  const updateEventFeedback = input.update_event_feedback === true;
+  const eventPresence = updateEventFeedback
+    ? enumField(input.event_person_presence, 'event_person_presence', ['person_present', 'no_person_present', 'unknown'] as const)
+      || (String(latestEvent?.person_presence || 'unknown') as 'unknown' | 'person_present' | 'no_person_present')
+    : null;
+  const detectorCorrectness = updateEventFeedback
+    ? enumField(input.detector_correctness, 'detector_correctness', ['correct', 'incorrect', 'uncertain', 'unknown'] as const)
+      || (String(latestEvent?.detector_correctness || 'unknown') as 'unknown' | 'correct' | 'incorrect' | 'uncertain')
+    : null;
+  const eventComment = updateEventFeedback
+    ? (Object.prototype.hasOwnProperty.call(input, 'event_comment')
+      ? textField(input.event_comment, 'event_comment', 1200)
+      : (typeof latestEvent?.event_comment === 'string' ? latestEvent.event_comment : null))
+    : null;
+  const eventChanged = updateEventFeedback && (latestEvent?.person_presence !== eventPresence
+    || latestEvent?.detector_correctness !== detectorCorrectness || latestEvent?.event_comment !== eventComment
+    || Boolean(latestEvent?.is_deleted));
+  const syncEventTruthProjection = async () => {
+    if (!updateEventFeedback) return;
+    await db(`camera_activity_events?id=eq.${encodeURIComponent(activityEventId)}&user_id=eq.${encodeURIComponent(user.id)}`, {
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({
+        actual_person_presence: eventPresence,
+        detection_correctness: detectorCorrectness,
+      }),
+    });
+  };
+  const duplicateRows = await db(`camera_image_feedback_revisions?select=id,revision&user_id=eq.${encodeURIComponent(user.id)}&image_id=eq.${encodeURIComponent(imageId)}&request_id=eq.${encodeURIComponent(requestId)}&limit=1`);
+  const duplicate = firstRecord(duplicateRows);
+  if (duplicate && !eventChanged) {
+    await syncEventTruthProjection();
+    return { ok: true, duplicate: true, feedback_revision: duplicate };
+  }
+  const sameCurrent = latest && Boolean(latest.is_deleted) === isDeleted
+    && latest.person_visibility === (isDeleted ? null : personVisibility)
+    && latest.description_accuracy === (isDeleted ? null : descriptionAccuracy)
+    && latest.description_comment === (isDeleted ? null : descriptionComment)
+    && latest.capture_effectiveness === (isDeleted ? null : captureEffectiveness)
+    && latest.capture_comment === (isDeleted ? null : captureComment);
+  if (sameCurrent && !eventChanged) {
+    await syncEventTruthProjection();
+    return { ok: true, duplicate: true, feedback_revision: latest };
+  }
+
+  let feedbackRevision = latest;
+  let imageFeedbackChanged = !sameCurrent;
+  if (imageFeedbackChanged) {
+    const revision = (Number(latest?.revision) || 0) + 1;
+    const savedRows = await db('camera_image_feedback_revisions?select=id,revision,image_id,activity_event_id,interpretation_status', {
+      method: 'POST', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify([{
+        user_id: user.id,
+        image_id: imageId,
+        activity_event_id: activityEventId,
+        revision,
+        request_id: requestId,
+        person_visibility: isDeleted ? null : personVisibility,
+        description_accuracy: isDeleted ? null : descriptionAccuracy,
+        description_comment: isDeleted ? null : descriptionComment,
+        capture_effectiveness: isDeleted ? null : captureEffectiveness,
+        capture_comment: isDeleted ? null : captureComment,
+        is_deleted: isDeleted,
+        interpretation_status: isDeleted ? 'not_applicable' : 'pending',
+      }]),
+    });
+    feedbackRevision = firstRecord(savedRows);
+    if (typeof feedbackRevision?.id !== 'string') throw new PushError('CAMERA_FEEDBACK_SAVE_FAILED', 503);
+
+    await db(`camera_learning_examples?user_id=eq.${encodeURIComponent(user.id)}&image_id=eq.${encodeURIComponent(imageId)}&lifecycle_status=in.(candidate,validated,deployed)`, {
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ lifecycle_status: 'invalidated' }),
+    });
+    await db(`camera_feedback_interpretations?user_id=eq.${encodeURIComponent(user.id)}&image_id=eq.${encodeURIComponent(imageId)}&status=in.(candidate,validated,deployed)`, {
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ status: 'invalidated' }),
+    });
+  }
+  if (!feedbackRevision || typeof feedbackRevision.id !== 'string') {
+    throw new PushError('CAMERA_FEEDBACK_REQUIRED', 400);
+  }
+
+  let eventRevision: Json | null = null;
+  if (eventChanged) {
+    const eventRequestId = input.event_request_id === undefined ? requestId : uuidField(input.event_request_id, 'event_request_id');
+    const eventRevisionNumber = (Number(latestEvent?.revision) || 0) + 1;
+    const eventRows = await db('camera_event_feedback_revisions?select=id,revision,person_presence,detector_correctness', {
+      method: 'POST', headers: { Prefer: 'return=representation' },
+      body: JSON.stringify([{
+        user_id: user.id,
+        activity_event_id: activityEventId,
+        revision: eventRevisionNumber,
+        request_id: eventRequestId,
+        person_presence: eventPresence,
+        detector_correctness: detectorCorrectness,
+        event_comment: eventComment,
+        is_deleted: false,
+      }]),
+    });
+    eventRevision = firstRecord(eventRows);
+    await syncEventTruthProjection();
+    await db(`camera_learning_examples?user_id=eq.${encodeURIComponent(user.id)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&example_kind=in.(event_person_presence,event_detection_correctness)&lifecycle_status=eq.candidate`, {
+      method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ lifecycle_status: 'invalidated' }),
+    });
+  } else if (updateEventFeedback) {
+    await syncEventTruthProjection();
+  }
+
+  return {
+    ok: true,
+    feedback_revision: feedbackRevision,
+    image_feedback_changed: imageFeedbackChanged,
+    event_feedback_revision: eventRevision,
+  };
+}
+
+async function saveCameraFeedbackInterpretation(user: User, value: unknown): Promise<Json> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PushError('CAMERA_INTERPRETATION_REQUIRED', 400);
+  const input = value as Json;
+  const feedbackRevisionId = uuidField(input.feedback_revision_id, 'feedback_revision_id');
+  const imageId = uuidField(input.image_id, 'image_id');
+  const activityEventId = uuidField(input.activity_event_id, 'activity_event_id');
+  const revisionRows = await db(`camera_image_feedback_current?select=id,image_id,activity_event_id&user_id=eq.${encodeURIComponent(user.id)}&image_id=eq.${encodeURIComponent(imageId)}&limit=1`);
+  const current = firstRecord(revisionRows);
+  if (current?.id !== feedbackRevisionId || current.activity_event_id !== activityEventId) {
+    return { ok: true, stale: true, saved: false };
+  }
+  const sourceRows = await db(`camera_image_feedback_revisions?select=id,is_deleted&user_id=eq.${encodeURIComponent(user.id)}&id=eq.${encodeURIComponent(feedbackRevisionId)}&image_id=eq.${encodeURIComponent(imageId)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&limit=1`);
+  const source = firstRecord(sourceRows);
+  if (!source || source.is_deleted === true) return { ok: true, stale: true, saved: false };
+  const modelName = textField(input.model_name, 'model_name', 128, true)!;
+  const modelVersion = textField(input.model_version, 'model_version', 128, true)!;
+  if (!input.result || typeof input.result !== 'object' || Array.isArray(input.result)) throw new PushError('CAMERA_INTERPRETATION_RESULT_INVALID', 400);
+  const raw = input.result as Json;
+  const categories = Array.isArray(raw.failure_categories)
+    ? raw.failure_categories.filter((item): item is string => typeof item === 'string' &&
+      ['person_detection', 'description_accuracy', 'capture_timing', 'frame_selection', 'image_quality', 'event_context', 'uncertain'].includes(item)).slice(0, 7)
+    : [];
+  const textList = (item: unknown, max: number) => Array.isArray(item)
+    ? item.filter((part): part is string => typeof part === 'string').slice(0, max).map(part => bounded(part, 240) || '')
+    : [];
+  const result: Json = {
+    failure_categories: [...new Set(categories)],
+    correct_image_claims: textList(raw.correct_image_claims, 8),
+    incorrect_image_claims: textList(raw.incorrect_image_claims, 8),
+    event_presence_candidate: enumField(raw.event_presence_candidate, 'event_presence_candidate',
+      ['unknown', 'person_present', 'no_person_present'] as const) || 'unknown',
+    event_presence_evidence: bounded(raw.event_presence_evidence, 240) || null,
+    generalizable_lesson: bounded(raw.generalizable_lesson, 240) || null,
+    candidate_adaptation: bounded(raw.candidate_adaptation, 240) || null,
+    requires_more_examples: raw.requires_more_examples !== false,
+  };
+  const interpretationRows = await db('camera_feedback_interpretations?on_conflict=feedback_revision_id', {
+    method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
+    body: JSON.stringify([{
+      user_id: user.id,
+      feedback_revision_id: feedbackRevisionId,
+      image_id: imageId,
+      activity_event_id: activityEventId,
+      model_name: modelName,
+      model_version: modelVersion,
+      result,
+      status: 'candidate',
+    }]),
+  });
+  const interpretation = firstRecord(interpretationRows);
+  if (!interpretation) throw new PushError('CAMERA_INTERPRETATION_SAVE_FAILED', 503);
+  await db(`camera_image_feedback_revisions?id=eq.${encodeURIComponent(feedbackRevisionId)}&user_id=eq.${encodeURIComponent(user.id)}`, {
+    method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ interpretation_status: 'candidate' }),
+  });
+
+  const imageRows = await db(`camera_images?select=source_event_id,content_sha256&user_id=eq.${encodeURIComponent(user.id)}&image_id=eq.${encodeURIComponent(imageId)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&limit=1`);
+  const image = firstRecord(imageRows);
+  if (!image) throw new PushError('CAMERA_IMAGE_NOT_FOUND', 404, { retryable: false });
+  const dedupeKey = typeof image.content_sha256 === 'string'
+    ? `sha256:${image.content_sha256}` : `frame:${String(image.source_event_id || imageId)}`;
+  const examples: Array<{ kind: string; label: Json }> = [];
+  const personVisibility = enumField(input.person_visibility, 'person_visibility',
+    ['person_visible', 'no_person_visible', 'partially_visible', 'unsure'] as const);
+  const descriptionAccuracy = enumField(input.description_accuracy, 'description_accuracy',
+    ['correct', 'mostly_correct', 'incorrect'] as const);
+  const captureEffectiveness = enumField(input.capture_effectiveness, 'capture_effectiveness',
+    ['activity_captured', 'missed_person_or_activity', 'too_early', 'too_late', 'poor_frame', 'unknown'] as const);
+  if (personVisibility && personVisibility !== 'unsure') examples.push({ kind: 'image_person_visibility', label: { person_visibility: personVisibility } });
+  if (descriptionAccuracy) examples.push({ kind: 'description_correction', label: {
+    description_accuracy: descriptionAccuracy,
+    description_comment: bounded(input.description_comment, 1200),
+    failure_categories: categories,
+  } });
+  if (captureEffectiveness && captureEffectiveness !== 'unknown') examples.push({ kind: 'capture_effectiveness', label: {
+    capture_effectiveness: captureEffectiveness,
+    capture_comment: bounded(input.capture_comment, 1200),
+    failure_categories: categories,
+  } });
+  const eventRows = await db(`camera_event_feedback_current?select=person_presence,detector_correctness&user_id=eq.${encodeURIComponent(user.id)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&limit=1`);
+  const eventFeedback = firstRecord(eventRows);
+  if (eventFeedback && ['person_present', 'no_person_present'].includes(String(eventFeedback.person_presence))) {
+    examples.push({ kind: 'event_person_presence', label: { person_presence: eventFeedback.person_presence } });
+  }
+  if (eventFeedback && ['correct', 'incorrect'].includes(String(eventFeedback.detector_correctness))) {
+    examples.push({ kind: 'event_detection_correctness', label: { detector_correctness: eventFeedback.detector_correctness } });
+  }
+  if (categories.includes('frame_selection') && ['poor_frame', 'too_early', 'too_late'].includes(String(captureEffectiveness))) {
+    examples.push({ kind: 'frame_selection', label: { capture_effectiveness: captureEffectiveness, failure_categories: categories } });
+  }
+  if (examples.length) {
+    const sourceEventId = String(image.source_event_id || activityEventId);
+    await db('camera_learning_examples?on_conflict=user_id%2Cdedupe_key%2Cexample_kind', {
+      method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify(examples.map(example => ({
+        user_id: user.id,
+        feedback_revision_id: feedbackRevisionId,
+        image_id: imageId,
+        activity_event_id: activityEventId,
+        source_event_id: String(image.source_event_id || activityEventId),
+        example_kind: example.kind,
+        dedupe_key: ['event_person_presence', 'event_detection_correctness', 'frame_selection'].includes(example.kind)
+          ? `event:${sourceEventId}` : dedupeKey,
+        label: example.label,
+        lifecycle_status: 'candidate',
+      }))),
+    });
+  }
+  return { ok: true, saved: true, interpretation_id: interpretation.id, example_count: examples.length };
 }
 
 async function subscriptionRows(userId: string, endpoint: string | null, enabledOnly = false): Promise<PushSubscriptionRow[]> {
@@ -502,7 +911,10 @@ async function handle(req: Request): Promise<Response> {
     }), optionalEndpoint(body.endpoint));
     return json({ ok: true, ...result }, 200, origin);
   }
-  if (action === 'camera_event') return json(await saveCameraEvent(user, body.event), 200, origin);
+  if (action === 'camera_event') return json(await saveCameraEvent(user, body.event, true), 200, origin);
+  if (action === 'camera_capture') return json(await saveCameraEvent(user, body.event, false), 200, origin);
+  if (action === 'camera_feedback') return json(await saveCameraFeedback(user, body.feedback), 200, origin);
+  if (action === 'camera_feedback_interpretation') return json(await saveCameraFeedbackInterpretation(user, body.interpretation), 200, origin);
   if (action === 'cleanup_camera_events') return json(await cleanupCameraEvents(user), 200, origin);
   throw new PushError('ACTION_NOT_SUPPORTED', 400);
 }

@@ -12,6 +12,7 @@ const { hasVerifiedPerson, shouldIncludeLocalEvent } = context.module.exports;
 const file = 'front_door_20261123_230000_000000.jpg';
 const stamp = '2026-11-24T05:00:00.000Z';
 const valid = {
+  camera_id: 'front_door',
   person_verified: true,
   detection_evidence: {
     verified: true,
@@ -28,11 +29,16 @@ test('accepts frame-bound temporally verified person evidence', () => {
   assert.equal(hasVerifiedPerson(valid, file, stamp), true);
   assert.equal(hasVerifiedCameraPerson(valid, file, stamp), true);
   assert.equal(shouldIncludeLocalEvent('camera.person_event', valid, file, stamp), true);
+  assert.equal(shouldIncludeLocalEvent('camera.frame_captured', { ...valid, person_verified: false }, file, stamp), true);
+  assert.equal(shouldIncludeLocalEvent('camera.frame_analyzed', { ...valid, person_verified: false }, file, stamp), true);
 });
 
 test('rejects motion-only, manual, and analysis-error events', () => {
   assert.equal(shouldIncludeLocalEvent('camera.motion_detected', valid, file, stamp), false);
   assert.equal(shouldIncludeLocalEvent('camera.analysis_completed', valid, file, stamp), false);
+  assert.equal(shouldIncludeLocalEvent('camera.frame_captured', valid, 'front_door_invalid.jpg', stamp), false);
+  assert.equal(shouldIncludeLocalEvent('camera.frame_analyzed', { ...valid, camera_id: 'garage' }, file, stamp), false);
+  assert.equal(shouldIncludeLocalEvent('camera.frame_captured', valid, file, 'not-a-timestamp'), false);
   assert.equal(hasVerifiedPerson({ ...valid, person_verified: false }, file, stamp), false);
   assert.equal(hasVerifiedPerson({ ...valid, detection_evidence: { ...valid.detection_evidence, verified: false } }, file, stamp), false);
 });

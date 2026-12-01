@@ -23,8 +23,11 @@
   }
 
   function shouldIncludeLocalEvent(eventType, data, snapshotName, capturedAt) {
-    return eventType === "camera.person_event"
-      && hasVerifiedPerson(data, snapshotName, capturedAt);
+    if (!/^front_door_[0-9_-]+\.jpg$/.test(String(snapshotName || ""))) return false;
+    if (!Number.isFinite(Date.parse(capturedAt || ""))) return false;
+    if (!data || data.camera_id !== "front_door") return false;
+    if (eventType === "camera.person_event") return hasVerifiedPerson(data, snapshotName, capturedAt);
+    return eventType === "camera.frame_captured" || eventType === "camera.frame_analyzed";
   }
 
   return { hasVerifiedPerson, shouldIncludeLocalEvent };

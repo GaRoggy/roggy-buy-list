@@ -228,6 +228,11 @@ function cameraRequest(reqUrl, requestMethod = null) {
     if (requestMethod !== 'POST') throw new AIError('METHOD_NOT_ALLOWED', 405);
     return { method: 'POST', path: '/internal/camera/front_door/analyze', search: parsed.search, json: true, timeoutMs: 180000 };
   }
+  if (path === '/front-door/feedback/interpret') {
+    if (requestMethod !== 'POST' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return { method: 'POST', path: '/internal/camera/front_door/feedback/interpret', search: '',
+      json: true, acceptsBody: true, timeoutMs: 180000 };
+  }
   const match = path.match(/^\/front-door\/image\/([^/]+)$/);
   if (match) {
     if (requestMethod !== 'GET') throw new AIError('METHOD_NOT_ALLOWED', 405);
@@ -526,12 +531,20 @@ async function proxyCamera(req, res, cfg, fetcher, signal, route) {
   });
   const target = new URL(`${route.path}${route.search || ''}`, `${cfg.localAgent}/`);
   const headers = { Accept: req.headers.accept || (route.json ? 'application/json' : 'image/*'), Authorization: `Bearer ${token}` };
+  let body;
+  if (route.acceptsBody) {
+    const input = await readBody(req, signal);
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AIError('CAMERA_FEEDBACK_BODY_INVALID', 400);
+    body = JSON.stringify(input);
+    headers['Content-Type'] = 'application/json';
+  }
   const connect = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; connect.abort(); }, route.timeoutMs || 15000);
   let response;
   try {
-    response = await fetcher(target.toString(), { method: route.method || 'GET', headers, redirect: 'error', signal: AbortSignal.any([signal, connect.signal]) });
+    response = await fetcher(target.toString(), { method: route.method || 'GET', headers, body,
+      redirect: 'error', signal: AbortSignal.any([signal, connect.signal]) });
   } catch (error) {
     if (signal.aborted) throw signal.reason || error;
     throw new AIError(timedOut ? 'CAMERA_TIMEOUT' : 'CAMERA_UNAVAILABLE', timedOut ? 504 : 503, {
@@ -678,6 +691,8 @@ export function createBridge(cfg, { fetcher = coreFetch, ai = createAI(cfg, fetc
       }
       const camera = cameraRequest(req.url, req.method);
       if (camera) {
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(new AIError('CAMERA_TIMEOUT', 504)), camera.timeoutMs || 15000);
         await proxyCamera(req, res, cfg, fetcher, signal, camera);
         return;
       }
