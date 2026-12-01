@@ -5,7 +5,7 @@
 
 ## Coordination status
 
-The camera-only website commit `88ef5a256c9c69fb963f82a389430a02f1035a0c` was pushed to `main` before the later instruction to hold shared production releases. The GitHub Pages site was serving the feedback page, script, and stylesheet at that time. The Supabase migration was also applied and `push-notifications` was deployed as version 8 with JWT verification enabled. LocalAgent was gracefully restarted once and its health endpoint and feedback route were checked.
+The camera-only website commit `88ef5a256c9c69fb963f82a389430a02f1035a0c` was pushed to `main` before the later instruction to hold shared production releases. GitHub Pages serves the feedback page and JavaScript, but a read-only check found that its `styles.css?v=127` response lacks the camera panel rules. The missing camera-only CSS is now present on this isolated local branch and has not been pushed. The Supabase migration was also applied and `push-notifications` was deployed as version 8 with JWT verification enabled. LocalAgent was gracefully restarted once and its health endpoint and feedback route were checked.
 
 Do not repeat those production actions. This document records the already-live state; it does not authorize another push, migration, deployment, or service restart. No rollback was attempted because that would also change shared production state. Coordinate with the session investigating voice and deployment before changing the running Bridge or the shared website.
 
@@ -45,6 +45,7 @@ LocalAgent implementation and technical docs are in `C:\Codex\LocalAgent`, inclu
 - The migrated database has 1,177 event rows and 1,177 linked image rows with one-to-one legacy record links. All existing event truth is `unknown`; there are 0 owner image-feedback revisions, 0 event-feedback revisions, and 0 learning examples. Legacy images have no stored content hash or known original image timestamp; the first owner review establishes a hash from the exact fetched bytes.
 - After the LocalAgent restart, `/health` returned `ok`, and an empty authenticated POST to the interpretation route returned validation status `422` without running vision inference.
 - The live Pages root and cache-busted camera JavaScript returned HTTP 200 and included the camera feedback UI.
+- The live cache-busted stylesheet also returned HTTP 200, but it did not include the camera selectors. The isolated fix adds those rules to `styles.css`; local build passed after the fix. The shared site still needs a coordinated deployment to receive them.
 - Live Ollama interpretation was **not verified**. The `Ask-Ollama.ps1` attempt was denied access to `127.0.0.1:11434`; no owner corrections exist to evaluate, so no accuracy improvement can be claimed.
 
 ## Production records
@@ -58,4 +59,4 @@ LocalAgent implementation and technical docs are in `C:\Codex\LocalAgent`, inclu
 
 ## Release readiness
 
-The camera code passed isolated tests and is technically ready for review. It is not a pending release candidate: the website commit, database migration, and Edge Function are already live. Before any further rollout, reconcile the live commit and migration with the concurrent voice/deployment work, and coordinate the Bridge runtime separately. No validated learning outcome exists yet; owner reviews must be collected and independently evaluated before promoting a candidate.
+The camera code passed isolated tests and the missing CSS is fixed on the local release branch. It is not a pending release candidate: the website code and database changes are already live, while the CSS correction and Bridge runtime update are not. Before any further rollout, reconcile the live commit and migration with the concurrent voice/deployment work, and coordinate the Bridge runtime separately. No validated learning outcome exists yet; owner reviews must be collected and independently evaluated before promoting a candidate.
