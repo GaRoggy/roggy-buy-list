@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const root=new URL('../../',import.meta.url);
+const [html,app,script,styles,manifest,worker]=await Promise.all([
+  readFile(new URL('index.html',root),'utf8'),readFile(new URL('app.js',root),'utf8'),
+  readFile(new URL('questions-shelf.js',root),'utf8'),readFile(new URL('questions-shelf.css',root),'utf8'),
+  readFile(new URL('scripts/static-files.mjs',root),'utf8'),readFile(new URL('sw.js',root),'utf8'),
+]);
+
+test('Layne questions shelf is owner-scoped, asynchronous, bounded and connected to existing approvals',()=>{
+  assert.match(html,/data-page="questions"[^>]*>.*Layne’s Questions/s);
+  assert.match(html,/id="questionsPage"/);
+  assert.match(html,/data-question-tab="general"[^>]*>General Questions/);
+  assert.match(html,/data-question-tab="technical"[^>]*>Technical Questions/);
+  assert.match(html,/data-question-tab="vocal"[^>]*>Vocal Questions/);
+  assert.match(html,/data-question-tab="confirmations"/);
+  assert.match(html,/id="questionsHistoryList"/);
+  assert.match(html,/id="technicalQuestionsMetrics"/);
+  assert.match(html,/id="confirmationsList"/);
+  assert.match(html,/questions-shelf\.js\?v=5/);
+  assert.match(html,/questions-shelf\.css\?v=3/);
+  assert.match(manifest,/'questions-shelf\.js', 'questions-shelf\.css'/);
+  assert.match(worker,/questions-shelf\.js\?v=5/);
+  assert.match(worker,/questions-shelf\.css\?v=3/);
+  assert.match(app,/data-open-questions-confirmations/);
+  assert.match(script,/session\.user\?\.id\s*!==\s*window\.ROGGY_OWNER_USER_ID/);
+  assert.match(script,/category=\$\{encodeURIComponent\(category\)\}/);
+  assert.match(script,/item\.category === 'technical' \? 'Technical learning'/);
+  assert.match(script,/Operational evidence Layne used/);
+  assert.match(script,/Environmental investigation and uncertainty/);
+  assert.match(script,/sensor reported/);
+  assert.match(script,/Unvalidated sequence candidate/);
+  assert.match(script,/method:\s*editing\s*\?\s*'PUT'\s*:\s*'POST'/);
+  assert.match(script,/method:\s*'DELETE'/);
+  assert.match(script,/window\.smartHomeFetch\(`\/confirmations\/\$\{encodeURIComponent/);
+  assert.match(script,/layne-confirmation-settled/);
+  assert.doesNotMatch(script,/roggyLayneCommand|\/commands|\/execute|\/dispatch/,
+    'question answers are data for learning and cannot enter action execution');
+  assert.match(styles,/\.questions-shelf-tabs/);
+  assert.match(styles,/\.question-answer-form/);
+});

@@ -912,7 +912,7 @@ async function roggyLayneCommand(text,{context={},signal}={}){
  return payload;
 }
 window.roggyLayneCommand=roggyLayneCommand;
-function laynePendingMarkup(action){if(!action?.id&&!action?.confirmation_id)return "";const id=esc(action.id||action.confirmation_id),preview=esc(String(action.preview||"this action").replace(/[.?]+$/,""));return `<div class="layne-confirmation-card" data-pending-action="${id}"><p>Layne wants to:</p><strong>${preview}</strong><div class="layne-confirmation-actions"><button type="button" class="secondary" data-confirmation-id="${id}" data-confirmation-decision="false">Cancel</button><button type="button" class="primary" data-confirmation-id="${id}" data-confirmation-decision="true">Confirm</button></div></div>`}
+function laynePendingMarkup(action){if(!action?.id&&!action?.confirmation_id)return "";const id=esc(action.id||action.confirmation_id),preview=esc(String(action.preview||"this action").replace(/[.?]+$/,""));return `<div class="layne-confirmation-card" data-pending-action="${id}"><p>Layne wants to:</p><strong>${preview}</strong><div class="layne-confirmation-actions"><button type="button" class="primary" data-open-questions-confirmations="${id}">Review in Layne’s Questions</button></div></div>`}
 function renderLayneChat(){const history=$("layneChatHistory"),error=$("layneChatError"),send=$("layneChatSend"),status=$("layneChatStatus");if(!history)return;history.innerHTML=layneChatMessages.map(message=>{const label=message.role===`user`?"You":"Layne";return `<div class="layne-chat-message ${message.role===`user`?"user":"assistant"}"><b>${esc(label)}</b><p>${esc(message.text)}</p>${message.pendingAction?laynePendingMarkup(message.pendingAction):""}</div>`}).join("");history.scrollTop=history.scrollHeight;if(send)send.disabled=layneChatBusy||!smartHomeControlAllowed;if(status)status.textContent=layneChatBusy?"Layne is thinking…":"";if(error)error.textContent=layneChatError}
 function openLayneChat({focus=true}={}){const dialog=$("layneChatDialog");if(!dialog)return;if(!smartHomeControlAllowed){$("layneChatError").textContent="Sign in to talk to Layne.";return}renderLayneChat();if(!dialog.open)dialog.showModal();if(focus)setTimeout(()=>$("layneChatPrompt")?.focus(),40)}
 window.roggyAskLayne=prompt=>{openLayneChat({focus:false});const input=$("layneChatPrompt");if(input){input.value=String(prompt||"");input.focus()}};
@@ -926,6 +926,8 @@ function handleLayneVoiceEvent(event){
 }
 window.addEventListener("roggy-smart-home-event",event=>handleLayneVoiceEvent(event.detail));
 $('layneChatHistory')?.addEventListener('click',event=>{const button=event.target.closest('[data-confirmation-id]');if(!button)return;submitLayneConfirmation(button.dataset.confirmationId,button.dataset.confirmationDecision==='true')});
+$('layneChatHistory')?.addEventListener('click',event=>{const button=event.target.closest('[data-open-questions-confirmations]');if(!button)return;setPage('questions');window.dispatchEvent(new CustomEvent('layne-question-tab',{detail:{tab:'confirmations',confirmationId:button.dataset.openQuestionsConfirmations}}));});
+window.addEventListener('layne-confirmation-settled',event=>{const id=String(event.detail?.confirmationId||'');if(!id||String(laynePendingAction?.id||laynePendingAction?.confirmation_id||'')!==id)return;laynePendingAction=null;layneChatMessages=layneChatMessages.map(message=>message.pendingAction&&String(message.pendingAction.id||message.pendingAction.confirmation_id)===id?{...message,pendingAction:null}:message);renderLayneChat();});
 function syncLayneChatFab(page=currentPage){const fab=$("layneChatFab");if(!fab)return;const home=page==="home";fab.hidden=!home;fab.setAttribute("aria-hidden",String(!home));fab.tabIndex=home?0:-1;if(!home){const dialog=$("layneChatDialog");if(dialog?.open)dialog.close()}}
 $("layneChatFab")?.addEventListener("click",openLayneChat);
 $("layneChatClose")?.addEventListener("click",()=>$("layneChatDialog").close());
@@ -1478,7 +1480,7 @@ function setPage(page){
  else if(page==="reminders"&&isPrimaryPage(currentPage))shelfReturnPage=currentPage;
  currentPage=page;
  window.scrollTo({top:0,behavior:"instant"});syncPageNavigation(page);
- const special=[...PRIMARY_PAGE_IDS.filter(pageId=>pageId!=="buy"),"routines","mail","drivers","reminders","budget","digestibles","front-door","network","pc-health","dough","projects","project-detail","health","vehicle","ai"],isSpecial=special.includes(page);
+ const special=[...PRIMARY_PAGE_IDS.filter(pageId=>pageId!=="buy"),"routines","mail","drivers","reminders","budget","digestibles","front-door","network","pc-health","dough","projects","project-detail","health","vehicle","ai","questions"],isSpecial=special.includes(page);
  $("listsPage").hidden=!(["buy","groceries"].includes(page));
  special.forEach(p=>{const el=$(p==="project-detail"?"projectDetailPage":p==="front-door"?"frontDoorPage":p==="pc-health"?"pc-healthPage":p+"Page");if(el)el.hidden=page!==p});
  $("backupBtn").style.display=isSpecial?"none":"";$("addBtn").style.display="";
@@ -1494,6 +1496,7 @@ function setPage(page){
  else if(page==="routines"){ $("pageTitle").textContent="Routines";$("pageSubtitle").textContent="Your home, on your rhythm.";$("addBtn").style.display="none"; }
  else if(page==="mail"){ $("pageTitle").textContent="Mail";$("pageSubtitle").textContent="Possibly important messages.";$("addBtn").style.display="none";loadEmailQueue("mail"); }
  else if(page==="ai"){ $("pageTitle").textContent="Local AI";$("pageSubtitle").textContent="A private conversation with your PC.";$("addBtn").style.display="none"; }
+ else if(page==="questions"){ $("pageTitle").textContent="Layne’s Questions";$("pageSubtitle").textContent="General curiosity, vocal understanding, and existing action approvals.";$("addBtn").style.display="none"; }
  else if(page==="projects"){ $("pageTitle").textContent="Projects";$("pageSubtitle").textContent="Everything with a finish line.";renderProjects(); }
  else if(page==="health"){ $("pageTitle").textContent="Garmin";$("pageSubtitle").textContent="Private health and activity records."; $("addBtn").style.display="none"; }
  else if(page==="vehicle"){ $("pageTitle").textContent="Vehicle";$("pageSubtitle").textContent="Maintenance and ownership."; $("addBtn").style.display="none"; }

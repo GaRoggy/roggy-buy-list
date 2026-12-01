@@ -1,0 +1,35 @@
+.questions-shelf{width:min(980px,calc(100% - 28px));margin:0 auto;padding:24px 0 52px;display:grid;gap:16px}
+.questions-shelf-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:20px 22px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
+.questions-shelf-heading h2{margin:5px 0 6px;font-size:clamp(23px,4vw,32px);letter-spacing:-.04em}
+.questions-shelf-heading p{margin:0;color:var(--muted);max-width:620px;line-height:1.5}
+.questions-shelf-count,.questions-nav-count{display:inline-grid;place-items:center;min-width:23px;height:23px;padding:0 7px;border-radius:999px;background:var(--accent);color:var(--on-accent,#fff);font-size:11px;font-weight:750}
+.questions-nav-count{min-width:20px;height:20px;padding:0 5px;margin-left:auto;font-size:10px}
+.questions-shelf-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--surface);width:max-content;max-width:100%}
+.questions-shelf-tab{border:0;border-radius:10px;background:transparent;color:var(--muted);padding:9px 16px;font:inherit;font-weight:700;cursor:pointer}
+.questions-shelf-tab.active{background:var(--accent-pale);color:var(--text)}
+.questions-tab-count{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:7px;border-radius:999px;background:var(--accent);color:var(--on-accent,#fff);font-size:10px;font-weight:750}
+.questions-tab-panel{display:grid;gap:12px}
+.questions-shelf-status{min-height:1.3em;margin:0;color:var(--muted);font-size:13px}
+.questions-shelf-status[data-state="error"]{color:var(--danger,#b33)}
+.questions-pending-list,.questions-history-list{display:grid;gap:10px}
+.question-card,.confirmation-shelf-card{display:grid;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:17px;background:var(--surface);box-shadow:0 6px 24px #10182808}
+.question-card h3,.confirmation-shelf-card h3{margin:0;font-size:17px;line-height:1.4}
+.question-card blockquote{margin:0;padding:10px 12px;border-left:3px solid var(--accent);border-radius:0 10px 10px 0;background:var(--accent-pale);color:var(--muted);white-space:pre-wrap}
+.question-card .question-why,.question-card .question-meta,.confirmation-shelf-card .confirmation-meta{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+.question-answer-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.question-answer-form label{display:grid;gap:5px;color:var(--muted);font-size:12px}
+.question-answer-form input{min-width:0;width:100%;border:1px solid var(--line);border-radius:11px;background:var(--bg,var(--surface));color:var(--text);padding:11px 12px;font:inherit}
+.question-card-actions,.confirmation-card-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.question-card button,.confirmation-shelf-card button{font:inherit}
+.question-history-item{display:grid;gap:7px;padding:13px 15px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.question-history-item h4{margin:0;font-size:14px}
+.question-history-answer{margin:0;white-space:pre-wrap;line-height:1.5}
+.question-history-meta{margin:0;color:var(--muted);font-size:11px}
+.question-edit-form{display:grid;gap:7px}
+.question-edit-form textarea{width:100%;min-height:70px;resize:vertical;border:1px solid var(--line);border-radius:10px;background:var(--bg,var(--surface));color:var(--text);padding:10px;font:inherit}
+.questions-history{padding:13px 15px;border:1px solid var(--line);border-radius:15px;background:var(--surface)}
+.questions-history summary{cursor:pointer;font-weight:700}
+.questions-history-list{margin-top:12px}
+.questions-empty{margin:0;padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:15px}
+.questions-confirmation-note{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
+@media(max-width:600px){.questions-shelf{width:calc(100% - 20px);padding-top:14px}.questions-shelf-heading{padding:16px}.question-answer-form{grid-template-columns:1fr}.question-answer-form button{justify-self:end}.question-card,.confirmation-shelf-card{padding:14px}}

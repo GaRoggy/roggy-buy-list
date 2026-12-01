@@ -244,6 +244,120 @@ function cameraRequest(reqUrl, requestMethod = null) {
   throw new AIError('CAMERA_ROUTE_NOT_FOUND', 404);
 }
 
+function voiceInteractionsRequest(reqUrl, requestMethod = null) {
+  const parsed = new URL(reqUrl, 'http://bridge.local');
+  const prefix = '/voice-interactions';
+  if (parsed.pathname !== prefix && !parsed.pathname.startsWith(`${prefix}/`)) return null;
+  const path = parsed.pathname.slice(prefix.length) || '/';
+  const readId = encoded => {
+    let id;
+    try { id = decodeURIComponent(encoded); } catch { throw new AIError('VOICE_HISTORY_ROUTE_NOT_FOUND', 404); }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{7,159}$/.test(id)) throw new AIError('VOICE_HISTORY_ROUTE_NOT_FOUND', 404);
+    return id;
+  };
+  if (path === '/questions') {
+    if (requestMethod !== 'GET' || [...parsed.searchParams.keys()].some(key => !['status','category','limit'].includes(key))) {
+      throw new AIError('VOICE_QUESTIONS_ROUTE_NOT_FOUND', 404);
+    }
+    const status = parsed.searchParams.get('status') || 'pending';
+    const category = parsed.searchParams.get('category') || 'all';
+    const limit = parsed.searchParams.get('limit') || '50';
+    if (!['pending','history'].includes(status) || !['all','general','technical','vocal'].includes(category) ||
+        !/^\d{1,3}$/.test(limit) || Number(limit)<1 || Number(limit)>100) {
+      throw new AIError('VOICE_HISTORY_QUERY_INVALID',400);
+    }
+    const params = new URLSearchParams({status,limit});
+    if (category !== 'all') params.set('category', category);
+    const query = params.toString();
+    return {method:'GET',path:'/voice-interactions/questions',search:`?${query}`,json:true,timeoutMs:10000};
+  }
+  let questionMatch = path.match(/^\/questions\/([0-9a-fA-F-]{36})(?:\/(answer|dismiss))?$/);
+  if (questionMatch) {
+    const questionId = questionMatch[1].toLowerCase();
+    const action = questionMatch[2] || null;
+    if (parsed.search) throw new AIError('VOICE_QUESTIONS_ROUTE_NOT_FOUND',404);
+    if (!action && requestMethod === 'DELETE') {
+      throw new AIError('VOICE_QUESTIONS_ROUTE_NOT_FOUND',404);
+    }
+    if (action === 'answer' && ['POST','PUT','DELETE'].includes(requestMethod)) {
+      return {method:requestMethod,path:`/voice-interactions/questions/${questionId}/answer`,search:'',
+        json:true,acceptsBody:['POST','PUT'].includes(requestMethod),timeoutMs:10000};
+    }
+    if (action === 'dismiss' && requestMethod === 'POST') {
+      return {method:'POST',path:`/voice-interactions/questions/${questionId}/dismiss`,search:'',
+        json:true,timeoutMs:10000};
+    }
+    throw new AIError('METHOD_NOT_ALLOWED',405);
+  }
+  if (path === '/confirmations') {
+    if (requestMethod !== 'GET' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED',405);
+    return {method:'GET',path:'/confirmations',search:'',json:true,timeoutMs:10000};
+  }
+  if (path === '/' || path === '') {
+    if (requestMethod !== 'GET') throw new AIError('METHOD_NOT_ALLOWED', 405);
+    const allowed = new Set(['all','unreviewed','correct','partial','incorrect','recognition','interpretation','execution']);
+    const filter = parsed.searchParams.get('filter') || 'all';
+    const limit = parsed.searchParams.get('limit') || '50';
+    const offset = parsed.searchParams.get('offset') || '0';
+    if (!allowed.has(filter) || !/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > 100 ||
+        !/^\d{1,5}$/.test(offset) || Number(offset) > 10000 ||
+        [...parsed.searchParams.keys()].some(key => !['filter','limit','offset'].includes(key))) {
+      throw new AIError('VOICE_HISTORY_QUERY_INVALID', 400);
+    }
+    const query = new URLSearchParams({filter, limit, offset}).toString();
+    return {method:'GET',path:'/voice-interactions',search:`?${query}`,json:true,timeoutMs:10000};
+  }
+  if (path === '/summary' || path === '/learning-history') {
+    if (requestMethod !== 'GET' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:'GET',path:`/voice-interactions${path}`,search:'',json:true,timeoutMs:10000};
+  }
+  if (path === '/learning-history/control') {
+    if (requestMethod !== 'POST' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:'POST',path:'/voice-interactions/learning-history/control',search:'',json:true,acceptsBody:true,timeoutMs:10000};
+  }
+  if (path === '/linguistic-memory') {
+    if (requestMethod !== 'GET' || [...parsed.searchParams.keys()].some(key => key !== 'include_inactive')) {
+      throw new AIError('METHOD_NOT_ALLOWED', 405);
+    }
+    const includeInactive = parsed.searchParams.get('include_inactive') || 'true';
+    if (!['true','false'].includes(includeInactive)) throw new AIError('VOICE_HISTORY_QUERY_INVALID', 400);
+    return {method:'GET',path:'/voice-interactions/linguistic-memory',
+      search:`?include_inactive=${includeInactive}`,json:true,timeoutMs:10000};
+  }
+  let languageMatch = path.match(/^\/linguistic-memory\/([^/]+)\/(control|correction)$/);
+  if (languageMatch) {
+    const lessonId = readId(languageMatch[1]);
+    if (parsed.search || requestMethod !== 'POST') throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:'POST',path:`/voice-interactions/linguistic-memory/${encodeURIComponent(lessonId)}/${languageMatch[2]}`,
+      search:'',json:true,acceptsBody:true,timeoutMs:10000};
+  }
+  let match = path.match(/^\/([^/]+)\/analysis-correction$/);
+  if (match) {
+    const interactionId = readId(match[1]);
+    if (requestMethod !== 'POST' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:'POST',path:`/voice-interactions/${encodeURIComponent(interactionId)}/analysis-correction`,search:'',json:true,acceptsBody:true,timeoutMs:10000};
+  }
+  match = path.match(/^\/([^/]+)$/);
+  if (match) {
+    const interactionId = readId(match[1]);
+    if (requestMethod === 'GET' && !parsed.search) return {method:'GET',path:`/voice-interactions/${encodeURIComponent(interactionId)}`,search:'',json:true,timeoutMs:10000};
+    if (requestMethod === 'DELETE' && !parsed.search) return {method:'DELETE',path:`/voice-interactions/${encodeURIComponent(interactionId)}`,search:'',json:true,timeoutMs:10000};
+  }
+  match = path.match(/^\/([^/]+)\/feedback$/);
+  if (match) {
+    const interactionId = readId(match[1]);
+    if (requestMethod !== 'POST' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:'POST',path:`/voice-interactions/${encodeURIComponent(interactionId)}/feedback`,search:'',json:true,acceptsBody:true,timeoutMs:10000};
+  }
+  match = path.match(/^\/([^/]+)\/audio\/([a-f0-9]{32})$/);
+  if (match) {
+    const interactionId = readId(match[1]);
+    if (parsed.search || !['GET','DELETE'].includes(requestMethod)) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:requestMethod,path:`/voice-interactions/${encodeURIComponent(interactionId)}/audio/${match[2]}`,search:'',json:false,timeoutMs:10000};
+  }
+  throw new AIError('VOICE_HISTORY_ROUTE_NOT_FOUND', 404);
+}
+
 function pcHealthRequest(reqUrl, requestMethod = null) {
   const parsed = new URL(reqUrl, 'http://bridge.local');
   if (parsed.pathname !== PC_HEALTH_PREFIX && !parsed.pathname.startsWith(`${PC_HEALTH_PREFIX}/`)) return null;
@@ -568,6 +682,43 @@ async function proxyCamera(req, res, cfg, fetcher, signal, route) {
   res.end();
 }
 
+async function proxyVoiceInteractions(req, res, cfg, fetcher, signal, route) {
+  const token = await localAgentToken(cfg);
+  if (!token) throw new AIError('VOICE_HISTORY_AUTH_NOT_CONFIGURED', 503, {operation:'voice_history.proxy',retryable:false});
+  const target = new URL(`${route.path}${route.search || ''}`, `${cfg.localAgent}/`);
+  const headers = {Accept: route.json ? 'application/json' : (req.headers.accept || 'audio/wav'), Authorization:`Bearer ${token}`};
+  let body;
+  if (route.acceptsBody) {
+    const input = await readBody(req, signal);
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AIError('VOICE_HISTORY_BODY_INVALID', 400);
+    body = JSON.stringify(input);
+    headers['Content-Type'] = 'application/json';
+  }
+  const connect = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {timedOut=true;connect.abort();}, route.timeoutMs || 10000);
+  let response;
+  try {
+    response = await fetcher(target.toString(), {method:route.method,headers,body,redirect:'error',signal:AbortSignal.any([signal,connect.signal])});
+  } catch (error) {
+    if (signal.aborted) throw signal.reason || error;
+    throw new AIError(timedOut ? 'VOICE_HISTORY_TIMEOUT' : 'VOICE_HISTORY_UNAVAILABLE',timedOut?504:503,
+      {operation:'voice_history.proxy',cause:error?.name||'FetchError',retryable:true});
+  } finally {clearTimeout(timer);}
+  if (route.json) {
+    if (response.status === 204) {res.writeHead(204,{'Cache-Control':'private, no-store','Pragma':'no-cache'});res.end();return;}
+    const payload = await response.json().catch(() => ({}));
+    res.writeHead(response.status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store','Pragma':'no-cache'});
+    res.end(JSON.stringify(payload));
+    return;
+  }
+  const contentType=response.headers.get('content-type')||'application/octet-stream';
+  res.writeHead(response.status,{'Content-Type':contentType,'Cache-Control':'private, no-store','Pragma':'no-cache','X-Accel-Buffering':'no'});
+  if (!response.body) {res.end();return;}
+  for await (const chunk of response.body) {signal.throwIfAborted();if(!res.write(chunk))await once(res,'drain',{signal});}
+  res.end();
+}
+
 async function proxyPcHealth(req, res, cfg, fetcher, signal, route) {
   const token = await localAgentToken(cfg);
   if (!token) throw new AIError('PC_HEALTH_AUTH_NOT_CONFIGURED', 503, {
@@ -627,10 +778,13 @@ export function createBridge(cfg, { fetcher = coreFetch, ai = createAI(cfg, fetc
       const lightRoute=/^\/smart-home\/lights\/(?:actions|status)(?:\?|$)/.test(req.url);
       if (!(lightRoute?lightIngress:ingress)()) throw new AIError('RATE_LIMITED', 429);
       if (req.method === 'OPTIONS') {
-        if (!origin || !['GET', 'POST'].includes(req.headers['access-control-request-method'])) throw new AIError('ORIGIN_DENIED', 403);
+        const requestedMethod = req.headers['access-control-request-method'];
+        const voiceWrite = origin && ['PUT', 'DELETE'].includes(requestedMethod)
+          && voiceInteractionsRequest(req.url, requestedMethod);
+        if (!origin || (!['GET', 'POST'].includes(requestedMethod) && !voiceWrite)) throw new AIError('ORIGIN_DENIED', 403);
         const headers = (req.headers['access-control-request-headers'] || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
         if (headers.some(h => !['authorization', 'content-type', 'last-event-id'].includes(h))) throw new AIError('ORIGIN_DENIED', 403);
-        res.setHeader('Access-Control-Allow-Methods', 'GET, POST');
+        res.setHeader('Access-Control-Allow-Methods', voiceWrite ? `GET, POST, ${requestedMethod}` : 'GET, POST');
         res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Last-Event-ID');
         // Private-network preflight is allowed only for the explicit website origin.
         if (req.headers['access-control-request-private-network'] === 'true') res.setHeader('Access-Control-Allow-Private-Network', 'true');
@@ -687,6 +841,14 @@ export function createBridge(cfg, { fetcher = coreFetch, ai = createAI(cfg, fetc
           if (smartHome.stream) clearTimeout(timer);
           await proxySmartHome(req, res, cfg, fetcher, signal, smartHome);
         }
+        return;
+      }
+      const voiceInteractions = voiceInteractionsRequest(req.url, req.method);
+      if (voiceInteractions) {
+        operation = `voice_interactions:${voiceInteractions.method}`;
+        clearTimeout(timer);
+        timer = setTimeout(() => controller.abort(new AIError('VOICE_HISTORY_TIMEOUT', 504)), voiceInteractions.timeoutMs || 10000);
+        await proxyVoiceInteractions(req,res,cfg,fetcher,signal,voiceInteractions);
         return;
       }
       const camera = cameraRequest(req.url, req.method);

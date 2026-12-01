@@ -26,6 +26,15 @@ async function fixture(t, opts = {}) {
     }
     if (url.endsWith('/status')) return result({ status: 'ok', devices: [{ device_id: 'fixture_light', friendly_name: 'Fixture Light', room: 'living_room', type: 'light', capabilities: ['power'], availability: 'online', online: true, state: 'on', freshness: 'fresh' }] });
     if (url.endsWith('/health')) return result({ status: 'ok' });
+    const fixturePath=new URL(url).pathname;
+    if (fixturePath==='/confirmations') return result({items:[],total:0});
+    if (url.includes('/voice-interactions/') && url.endsWith('/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')) {
+      return new Response(new Uint8Array([82,73,70,70,0,0,0,0]), { status: 200, headers: { 'Content-Type': 'audio/wav' } });
+    }
+    if (url.includes('/voice-interactions')) {
+      if (options.method === 'DELETE') return new Response(null, { status: 204 });
+      return result({ items: [], total: 0, summary: 'owner-local' });
+    }
     if(url.endsWith('/api/devices')&&opts.holdDevices)await opts.holdDevices;
     if (url.endsWith('/api/devices')) return result({ devices: [{ device_id: 'fixture_light', friendly_name: 'Fixture Light', room: 'living_room', capabilities: ['power'], availability: 'online', online: true, state: 'on', freshness: 'fresh' }] });
     if (url.endsWith('/api/rooms')) return result({ rooms: [{ room_id: 'living_room', friendly_name: 'Living Room', device_count: 1, online_devices: 1 }] });
@@ -421,6 +430,91 @@ test('camera traffic uses the local-agent token and strips filesystem paths', as
   assert.equal(JSON.parse(feedbackCall.options.body).description_comment, 'The shadow is not a person.');
   assert.equal((await f.request('/camera/front-door/analyze', null)).status, 405);
 });
+test('voice history uses owner auth, a server-only LocalAgent credential, bounded routes and private audio', async t => {
+  const f=await fixture(t,{cfg:{localAgentApiToken:'agent-fixture'}});
+  assert.equal((await f.request('/voice-interactions',null,'')).status,401);
+  assert.equal((await f.request('/voice-interactions',null,'other')).status,403);
+  assert.equal(f.calls.filter(call=>call.url.includes('/voice-interactions')).length,0);
+  const list=await f.request('/voice-interactions?filter=unreviewed&limit=50&offset=0',null);
+  assert.equal(list.status,200);assert.equal(list.headers.get('cache-control'),'private, no-store');
+  const localCall=f.calls.find(call=>call.url.includes('/voice-interactions?'));
+  assert.equal(new URL(localCall.url).pathname,'/voice-interactions');
+  assert.equal(localCall.options.headers.Authorization,'Bearer agent-fixture');
+  const feedback=await f.request('/voice-interactions/voice-logical%3Aexample-123/feedback',
+    {request_id:'123e4567-e89b-12d3-a456-426614174000',rating:'incorrect',correction:'Add oat milk.'});
+  assert.equal(feedback.status,200);
+  const posted=f.calls.find(call=>call.url.endsWith('/voice-interactions/voice-logical%3Aexample-123/feedback'));
+  assert.equal(posted.options.method,'POST');
+  assert.equal(JSON.parse(posted.options.body).correction,'Add oat milk.');
+  const analysisCorrection=await f.request('/voice-interactions/voice-logical%3Aexample-123/analysis-correction',
+    {correction:'I was asking about the reminders already on the calendar, not asking Layne to add one.'});
+  assert.equal(analysisCorrection.status,200);
+  const analysisCall=f.calls.find(call=>call.url.endsWith('/voice-interactions/voice-logical%3Aexample-123/analysis-correction'));
+  assert.equal(analysisCall.options.method,'POST');
+  assert.match(JSON.parse(analysisCall.options.body).correction,/already on the calendar/);
+  assert.equal((await f.request('/voice-interactions/voice-logical%3Aexample-123/analysis-correction?extra=1',
+    {correction:'No extra query parameters.'})).status,405);
+  assert.equal(JSON.stringify(await feedback.json()).includes('agent-fixture'),false);
+  assert.equal((await f.request('/voice-interactions/learning-history/control',
+    {trigger_text:'misheard groceries',intended_text:'add oat milk',action:'disable'},'')).status,401);
+  const disabled=await f.request('/voice-interactions/learning-history/control',
+    {trigger_text:'misheard groceries',intended_text:'add oat milk',action:'disable'});
+  assert.equal(disabled.status,200);
+  const disableCall=f.calls.find(call=>call.url.endsWith('/voice-interactions/learning-history/control'));
+  assert.equal(disableCall.options.headers.Authorization,'Bearer agent-fixture');
+  assert.equal(JSON.parse(disableCall.options.body).action,'disable');
+  const linguistic=await f.request('/voice-interactions/linguistic-memory?include_inactive=false',null);
+  assert.equal(linguistic.status,200);
+  const linguisticCall=f.calls.find(call=>new URL(call.url).pathname.endsWith('/voice-interactions/linguistic-memory'));
+  assert.equal(new URL(linguisticCall.url).searchParams.get('include_inactive'),'false');
+  const languageCorrection=await f.request('/voice-interactions/linguistic-memory/language-id-123456/correction',
+    {correction:'Only in the computer context, I meant that it crashed.'});
+  assert.equal(languageCorrection.status,200);
+  const correctionCall=f.calls.find(call=>call.url.endsWith('/voice-interactions/linguistic-memory/language-id-123456/correction'));
+  assert.equal(correctionCall.options.method,'POST');
+  assert.match(JSON.parse(correctionCall.options.body).correction,/computer context/);
+  assert.equal((await f.request('/voice-interactions/linguistic-memory/language-id-123456/control?extra=1',
+    {action:'disable'})).status,405);
+  const audio=await f.request('/voice-interactions/voice-logical%3Aexample-123/audio/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',null);
+  assert.equal(audio.status,200);assert.equal(audio.headers.get('content-type'),'audio/wav');
+  assert.equal(audio.headers.get('cache-control'),'private, no-store');
+  assert.deepEqual([...new Uint8Array(await audio.arrayBuffer())],[82,73,70,70,0,0,0,0]);
+  const deleted=await fetch(f.url+'/voice-interactions/voice-logical%3Aexample-123',{method:'DELETE',headers:{Authorization:'Bearer valid',Origin:'https://garoggy.github.io'}});
+  assert.equal(deleted.status,204);assert.equal(deleted.headers.get('cache-control'),'private, no-store');
+  assert.equal((await f.request('/voice-interactions/anything/arbitrary/path',null)).status,404);
+  assert.equal((await f.request('/voice-interactions?arbitrary=yes',null)).status,400);
+  assert.ok(f.calls.filter(call=>call.url.includes('/voice-interactions')).every(call=>call.options.headers.Authorization==='Bearer agent-fixture'));
+});
+test('questions and existing confirmations use the owner-only allowlisted LocalAgent bridge', async t => {
+  const f=await fixture(t,{cfg:{localAgentApiToken:'agent-fixture'}});
+  assert.equal((await f.request('/voice-interactions/questions?status=pending&limit=50',null,'')).status,401);
+  const questionId='123e4567-e89b-12d3-a456-426614174000';
+  assert.equal((await f.request('/voice-interactions/questions?status=pending&limit=50',null)).status,200);
+  let call=f.calls.find(item=>new URL(item.url).pathname.endsWith('/voice-interactions/questions'));
+  assert.equal(new URL(call.url).searchParams.get('status'),'pending');
+    assert.equal(new URL(call.url).searchParams.get('category'),null,
+      'the all-category query remains available for independent tab counts');
+  assert.equal(call.options.headers.Authorization,'Bearer agent-fixture');
+    assert.equal((await f.request('/voice-interactions/questions?status=pending&category=vocal&limit=10',null)).status,200);
+    call=f.calls.filter(item=>new URL(item.url).pathname.endsWith('/voice-interactions/questions')).at(-1);
+    assert.equal(new URL(call.url).searchParams.get('category'),'vocal');
+    assert.equal((await f.request('/voice-interactions/questions?status=pending&category=technical&limit=10',null)).status,200);
+    call=f.calls.filter(item=>new URL(item.url).pathname.endsWith('/voice-interactions/questions')).at(-1);
+    assert.equal(new URL(call.url).searchParams.get('category'),'technical');
+  assert.equal((await f.request(`/voice-interactions/questions/${questionId}/answer`,{answer:'It means broken equipment.'})).status,200);
+  call=f.calls.find(item=>item.url.endsWith(`/voice-interactions/questions/${questionId}/answer`));
+  assert.equal(call.options.method,'POST');
+  assert.equal(JSON.parse(call.options.body).answer,'It means broken equipment.');
+  assert.equal((await f.request(`/voice-interactions/questions/${questionId}/answer`,{answer:'Corrected meaning.'},'other')).status,403);
+  assert.equal((await f.request('/voice-interactions/questions/anything/answer',{answer:'x'})).status,404);
+  assert.equal((await f.request('/voice-interactions/questions?status=all&limit=500',null)).status,400);
+  assert.equal((await f.request('/voice-interactions/confirmations',null)).status,200);
+  call=f.calls.find(item=>new URL(item.url).pathname==='/confirmations');
+  assert.equal(call.options.method,'GET');
+  assert.equal(call.options.headers.Authorization,'Bearer agent-fixture');
+  assert.equal((await f.request(`/voice-interactions/confirmations/${questionId}`,{approve:true})).status,404);
+  assert.ok(f.calls.filter(item=>item.url.includes('/confirmations')).every(item=>item.options.headers.Authorization==='Bearer agent-fixture'));
+});
 test('offline Ollama and model failure return safe errors', async t => {
   const f = await fixture(t, { offline: true }); const r = await f.request('/api/models', null);
   assert.equal(r.status, 503); assert.equal((await r.json()).error, 'OLLAMA_OFFLINE');
@@ -461,4 +555,20 @@ test('NDJSON decoder preserves split Unicode and rejects malformed/oversized lin
   assert.deepEqual(out, [{ text: '🌎' }, { type: 'done' }]);
   await assert.rejects(async () => { for await (const unused of readNDJSON(new Response('invalid\n').body)) {} }, AIError);
   await assert.rejects(async () => { for await (const unused of readNDJSON(new Response('x'.repeat(100)).body, 10)) {} }, AIError);
+});
+
+
+test('browser can revise voice answers and delete voice records without enabling unrelated methods', async t => {
+  const f = await fixture(t);
+  const preflight = (path, method) => fetch(f.url + path, {
+    method: 'OPTIONS', headers: { Origin: 'https://garoggy.github.io',
+      'Access-Control-Request-Method': method, 'Access-Control-Request-Headers': 'authorization, content-type' }
+  });
+  const answer = await preflight('/voice-interactions/questions/123e4567-e89b-12d3-a456-426614174000/answer', 'PUT');
+  assert.equal(answer.status, 204);
+  assert.match(answer.headers.get('access-control-allow-methods'), /\bPUT\b/);
+  const removal = await preflight('/voice-interactions/voice-logical%3Aexample-123', 'DELETE');
+  assert.equal(removal.status, 204);
+  assert.match(removal.headers.get('access-control-allow-methods'), /\bDELETE\b/);
+  assert.equal((await preflight('/camera/front-door', 'DELETE')).status, 403);
 });
