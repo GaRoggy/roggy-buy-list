@@ -33,3 +33,155 @@
 .questions-empty{margin:0;padding:22px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:15px}
 .questions-confirmation-note{margin:0;color:var(--muted);font-size:12px;line-height:1.5}
 @media(max-width:600px){.questions-shelf{width:calc(100% - 20px);padding-top:14px}.questions-shelf-heading{padding:16px}.question-answer-form{grid-template-columns:1fr}.question-answer-form button{justify-self:end}.question-card,.confirmation-shelf-card{padding:14px}}
+
+/* Mobile readability fixes: keep the panorama quiet and every control inside the viewport. */
+#questionsPage{
+  min-height:100dvh;
+  background:linear-gradient(180deg,rgba(8,7,13,.56),rgba(8,7,13,.68) 55%,rgba(8,7,13,.76));
+}
+.questions-shelf{width:min(980px,calc(100% - 32px));min-width:0}
+.questions-shelf-heading{
+  position:static;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:start;
+  gap:10px 14px;
+}
+.questions-shelf-heading>div{min-width:0}
+.questions-shelf-heading,.questions-shelf-tabs,.question-card,.confirmation-shelf-card,.questions-history,.question-history-item{
+  background:var(--surface,var(--glass,rgba(255,255,255,.94)));
+  color:var(--ink,#24143d);
+}
+.questions-shelf-heading h2{font-size:clamp(21px,5vw,30px);line-height:1.12;overflow-wrap:anywhere}
+.questions-shelf-heading p{max-width:54ch;font-size:14px;line-height:1.55}
+.questions-shelf-count,.questions-nav-count,.questions-tab-count{flex:0 0 auto;white-space:nowrap}
+.questions-shelf-count[hidden],.questions-nav-count[hidden],.questions-tab-count[hidden]{display:none!important}
+.questions-shelf-count{align-self:start;min-width:28px;height:28px;font-size:12px}
+.questions-shelf-tabs{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  width:100%;
+}
+.questions-shelf-tab{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  min-width:0;
+  min-height:44px;
+  padding:8px 9px;
+  border:1px solid transparent;
+  color:var(--ink,#f4f4f7);
+  font-size:13px;
+  line-height:1.25;
+  text-align:center;
+  overflow-wrap:anywhere;
+  transition:background-color .16s ease,border-color .16s ease,transform .16s ease;
+}
+.questions-shelf-tab.active{
+  background:color-mix(in srgb,var(--accent) 24%,var(--surface,var(--glass,#201c28)));
+  border-color:color-mix(in srgb,var(--accent2) 55%,var(--line,rgba(255,255,255,.15)));
+  color:var(--ink,#f4f4f7);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent2) 22%,transparent);
+}
+.questions-tab-count{
+  background:color-mix(in srgb,var(--accent) 28%,var(--surface,var(--glass,#201c28)));
+  color:var(--ink,#f4f4f7);
+  border:1px solid color-mix(in srgb,var(--accent2) 35%,transparent);
+  line-height:1;
+}
+.questions-shelf-tab:focus-visible,.questions-history summary:focus-visible,
+.questions-shelf button:focus-visible,.question-answer-form input:focus-visible,
+.question-edit-form textarea:focus-visible{
+  outline:3px solid color-mix(in srgb,var(--accent2) 78%,white);
+  outline-offset:2px;
+}
+.question-card,.confirmation-shelf-card,.questions-history,.question-history-item{min-width:0}
+.question-card h3,.confirmation-shelf-card h3,.question-history-item h4{overflow-wrap:anywhere}
+.question-card blockquote,.question-history-answer{overflow-wrap:anywhere;word-break:normal}
+.question-answer-form input,.question-edit-form textarea{min-width:0;font-size:16px;line-height:1.45}
+.question-card-actions,.confirmation-card-actions{align-items:center}
+.questions-empty{line-height:1.55}
+.questions-history summary{list-style:none;display:flex;align-items:center;gap:10px;min-height:44px}
+.questions-history summary::-webkit-details-marker{display:none}
+.questions-history summary::before{content:"";width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:7px solid currentColor;transition:transform .16s ease}
+.questions-history[open] summary::before{transform:rotate(90deg)}
+@media(hover:hover){.questions-shelf-tab:hover{border-color:color-mix(in srgb,var(--accent2) 30%,transparent);background:color-mix(in srgb,var(--accent) 12%,var(--surface,var(--glass,#201c28)))}}
+.questions-shelf-tab:active,.questions-shelf button:active{transform:scale(.985)}
+
+/* Twenty additional page refinements. */
+/* 01. Respect safe-area gutters on edge-to-edge phones and tablets. */
+.questions-shelf{width:min(980px,calc(100% - max(28px,env(safe-area-inset-left) + env(safe-area-inset-right))))}
+/* 02. Keep the intro badge on its own stable grid track. */
+.questions-shelf-heading>.questions-shelf-count{justify-self:end}
+/* 03. Keep the explanatory copy to a comfortable reading measure. */
+.questions-shelf-heading p{max-width:min(54ch,100%)}
+/* 04. Give each question category an equal, predictable tab cell. */
+.questions-shelf-tabs>.questions-shelf-tab{width:100%}
+/* 05. Let long category names break instead of widening the page. */
+.questions-shelf-tab{white-space:normal;hyphens:auto}
+/* 06. Make selection clear from both color and outline. */
+.questions-shelf-tab[aria-selected="true"]{font-weight:800}
+/* 07. Add a shape cue to the selected category so selection is not color-only. */
+.questions-shelf-tab[aria-selected="true"]::after{content:"";width:6px;height:6px;flex:0 0 auto;border-radius:50%;background:currentColor;opacity:.85}
+/* 08. Keep pointer and touch feedback subtle and immediate. */
+.questions-shelf-tab:active{filter:brightness(1.08)}
+/* 09. Present loading and sign-in status as a calm, readable panel. */
+.questions-shelf-status{padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:12px;background:color-mix(in srgb,var(--surface,var(--glass,#201c28)) 88%,transparent);line-height:1.5}
+/* 10. Make errors stand apart without relying on color alone. */
+.questions-shelf-status[data-state="error"]{border-color:color-mix(in srgb,#ef4444 48%,transparent);background:color-mix(in srgb,#7f1d1d 30%,var(--surface,#17151d));color:#fecaca}
+/* 11. Give unanswered items a stable, quieter card edge. */
+.question-card{border-color:color-mix(in srgb,var(--accent2) 20%,var(--line,transparent));box-shadow:0 8px 24px rgba(0,0,0,.18)}
+/* 12. Keep question titles compact while preserving easy scanning. */
+.question-card h3,.confirmation-shelf-card h3{font-size:clamp(16px,2.4vw,18px);line-height:1.38}
+/* 13. Separate technical-question metrics from surrounding prose. */
+#technicalQuestionsMetrics:not([hidden]){padding:8px 11px;border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,var(--surface,var(--glass,#201c28)));line-height:1.45}
+/* 14. Make quoted context easier to distinguish and read. */
+.question-card blockquote{border-left-width:4px;background:color-mix(in srgb,var(--accent) 12%,var(--surface,var(--glass,#201c28)));color:var(--ink,#f4f4f7);line-height:1.55}
+/* 15. Improve secondary explanation and metadata legibility. */
+.question-card .question-why,.question-card .question-meta,.confirmation-shelf-card .confirmation-meta{max-width:68ch;font-size:13px;line-height:1.55}
+/* 16. Make answer labels easier to associate with their field. */
+.question-answer-form label{gap:7px;font-size:13px;line-height:1.4}
+/* 17. Give answer fields room for a thumb and prevent iOS focus zoom. */
+.question-answer-form input{min-height:46px;border-radius:12px}
+/* 18. Keep card actions tappable and orderly when they wrap. */
+.question-card-actions button,.confirmation-card-actions button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+/* 19. Make the empty state intentional and keep its copy readable. */
+.questions-empty{max-width:62ch;justify-self:center;padding:20px 18px;background:color-mix(in srgb,var(--surface,var(--glass,#201c28)) 82%,transparent)}
+/* 20. Clarify each history entry and soften its timestamp hierarchy. */
+.question-history-item{gap:8px;border-color:var(--line,rgba(255,255,255,.12));background:color-mix(in srgb,var(--surface,var(--glass,#201c28)) 94%,transparent)}
+.question-history-meta{font-size:12px;line-height:1.4}
+
+@media(max-width:600px){
+  #questionsPage{background:linear-gradient(180deg,rgba(7,6,12,.72),rgba(7,6,12,.78) 60%,rgba(7,6,12,.84))}
+  body:has(#questionsPage:not([hidden]))>header{gap:8px;padding:calc(7px + env(safe-area-inset-top)) 12px 7px}
+  body:has(#questionsPage:not([hidden]))>header .header-menu{width:40px;height:40px;margin-right:0}
+  body:has(#questionsPage:not([hidden]))>header #pageTitle{font-size:clamp(18px,5.2vw,24px);line-height:1.06}
+  body:has(#questionsPage:not([hidden]))>header #pageSubtitle{display:none}
+  body:has(#questionsPage:not([hidden])) #primaryPageTabs{padding:6px 8px 0!important;gap:5px!important}
+  body:has(#questionsPage:not([hidden])) #primaryPageTabs .page-tab{min-height:38px;padding:6px 4px;font-size:11px;line-height:1.15}
+  #questionsPage .questions-shelf{font-size:14px}
+  .questions-shelf{width:calc(100% - max(20px,env(safe-area-inset-left) + env(safe-area-inset-right)));padding:12px 0 calc(28px + env(safe-area-inset-bottom));gap:12px}
+  .questions-shelf-heading{grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;padding:14px;border-radius:16px}
+  .questions-shelf-heading h2{font-size:clamp(20px,6vw,25px)}
+  .questions-shelf-heading p{font-size:13px;line-height:1.45}
+  .questions-shelf-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:5px;border-radius:14px}
+  .questions-shelf-tab{min-height:46px;padding:7px 6px;font-size:12px}
+  .question-card,.confirmation-shelf-card{gap:9px;padding:13px;border-radius:15px}
+  .question-answer-form{grid-template-columns:minmax(0,1fr) auto;align-items:end}
+  .question-answer-form button{min-height:44px;justify-self:stretch}
+  .question-card-actions,.confirmation-card-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-content:stretch;gap:7px}
+  .question-card-actions button:only-child,.confirmation-card-actions button:only-child{grid-column:1/-1}
+  .questions-history{padding:9px 11px}
+}
+@media(max-width:370px){
+  .questions-shelf{width:calc(100% - 18px)}
+  .questions-shelf-heading{padding:12px;gap:7px}
+  .questions-shelf-count{min-width:25px;height:25px}
+  .questions-shelf-tab{font-size:11px;padding-inline:4px}
+  .question-answer-form{grid-template-columns:minmax(0,1fr)}
+  .question-answer-form button{justify-self:stretch}
+}
+@media(prefers-reduced-motion:reduce){
+  .questions-shelf-tab,.questions-history summary::before{transition:none}
+}
