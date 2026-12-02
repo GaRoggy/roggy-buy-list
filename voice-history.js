@@ -40,6 +40,7 @@ function outcomeLabel(item) {
 }
 function makeFeedbackEditor(item, rating, existing) {
   const form=document.createElement('form'); form.className='voice-feedback-editor';
+  const refs=Array.isArray(item.audio_refs)?item.audio_refs:[];
   const label=text('label',rating==='partial'?'What was slightly off?':'What did you actually mean?');
   const input=document.createElement('textarea'); input.rows=2; input.maxLength=rating==='partial'?1200:2000; input.required=true;
   input.placeholder=rating==='partial'?'Describe the part that needs correcting…':'Write the intended request in natural language…';
@@ -48,14 +49,52 @@ function makeFeedbackEditor(item, rating, existing) {
   const keepWrap=document.createElement('label'); keepWrap.className='voice-audio-training-optin';
   const keep=document.createElement('input'); keep.type='checkbox'; keep.checked=false;
   keepWrap.append(keep,document.createTextNode(' Retain linked audio locally for the configured training-retention period'));
+  if(rating!=='correct')form.append(label);
+  let clip, words, speaker;
+  if(refs.length){
+    const review=document.createElement('details');
+    review.append(text('summary','Verify the words in a recording'));
+    const clipLabel=text('label','Recording');
+    clip=document.createElement('select');
+    clip.add(new Option('Choose the recording you listened to',''));
+    for(const ref of refs)clip.add(new Option(ref.room||ref.microphone_id||'Microphone',ref.audio_id));
+    clipLabel.append(clip);
+    const wordsLabel=text('label','Words actually spoken');
+    words=document.createElement('textarea');
+    words.rows=2; words.maxLength=2000;
+    words.placeholder='Include the wake word if it is audible in this clip.';
+    wordsLabel.append(words);
+    const speakerLabel=text('label','Who spoke?');
+    speaker=document.createElement('select');
+    for(const [name,value] of [['Unsure','unknown'],['Me','owner'],['Someone else','other']]){
+      speaker.add(new Option(name,value));
+    }
+    speakerLabel.append(speaker);
+    const prior=item.feedback?.labels?.recording_review;
+    if(prior&&refs.some(ref=>ref.audio_id===prior.audio_id)){
+      clip.value=prior.audio_id; words.value=prior.spoken_words; speaker.value=prior.speaker;
+      keep.checked=true; review.open=true;
+    }
+    review.append(clipLabel,wordsLabel,speakerLabel);
+    form.append(review);
+  }
   const actions=document.createElement('div'); actions.className='voice-feedback-form-actions';
   const save=text('button','Save feedback','primary'); save.type='submit';
   const cancel=text('button','Cancel','secondary'); cancel.type='button'; cancel.addEventListener('click',()=>form.remove());
-  actions.append(cancel,save); form.append(label,keepWrap,actions);
+  actions.append(cancel,save); form.append(keepWrap,actions);
   form.addEventListener('submit',async event=>{
     event.preventDefault(); save.disabled=true;
     const body={request_id:crypto.randomUUID(),rating,retain_audio_for_training:keep.checked};
-    if(rating==='partial')body.comment=input.value.trim(); else body.correction=input.value.trim();
+    if(rating==='partial')body.comment=input.value.trim();
+    if(rating==='incorrect')body.correction=input.value.trim();
+    if(clip&&(clip.value||words.value.trim()||speaker.value!=='unknown')){
+      if(!clip.value||!words.value.trim()||!keep.checked){
+        status('Choose the reviewed recording, enter its spoken words, and allow local audio retention.','error');
+        save.disabled=false;
+        return;
+      }
+      body.recording_review={audio_id:clip.value,spoken_words:words.value.trim(),speaker:speaker.value};
+    }
     try {
       const response=await request(`/${encodeURIComponent(item.interaction_id)}/feedback`,{method:'POST',body:JSON.stringify(body)});
       await response.json(); status('Feedback saved. It is available to Layne’s local learning process.','ready'); await load();
@@ -179,9 +218,18 @@ function renderItem(item) {
   const positive=text('button',`✓ ${current==='correct'?'Correct':'I understood this'}`,'voice-rating correct'); positive.type='button';
   const partial=text('button',`− ${current==='partial'?'Edit partial feedback':'Something was slightly off'}`,'voice-rating partial'); partial.type='button';
   const incorrect=text('button',`✕ ${current==='incorrect'?'Edit correction':'Layne misunderstood'}`,'voice-rating incorrect'); incorrect.type='button';
-  let retainAudio=false;
-  if(refs.length){const optIn=document.createElement('label');optIn.className='voice-audio-training-optin';const check=document.createElement('input');check.type='checkbox';check.checked=false;check.addEventListener('change',()=>{retainAudio=check.checked;});optIn.append(check,document.createTextNode(' Retain linked audio locally for the configured training-retention period'));card.append(optIn);}
-  positive.addEventListener('click',async()=>{positive.disabled=true;try{const r=await request(`/${encodeURIComponent(item.interaction_id)}/feedback`,{method:'POST',body:JSON.stringify({request_id:crypto.randomUUID(),rating:'correct',retain_audio_for_training:retainAudio})});await r.json();status('Positive feedback saved.','ready');await load();}catch(error){status(error.message,'error');positive.disabled=false;}});
+  positive.addEventListener('click',async()=>{
+    if(refs.length){
+      card.querySelector('.voice-feedback-editor')?.remove();
+      card.append(makeFeedbackEditor(item,'correct',current==='correct'?feedback:null));
+      return;
+    }
+    positive.disabled=true;
+    try{
+      const r=await request(`/${encodeURIComponent(item.interaction_id)}/feedback`,{method:'POST',body:JSON.stringify({request_id:crypto.randomUUID(),rating:'correct'})});
+      await r.json();status('Positive feedback saved.','ready');await load();
+    }catch(error){status(error.message,'error');positive.disabled=false;}
+  });
   partial.addEventListener('click',()=>{card.querySelector('.voice-feedback-editor')?.remove();card.append(makeFeedbackEditor(item,'partial',current==='partial'?feedback:null));});
   incorrect.addEventListener('click',()=>{card.querySelector('.voice-feedback-editor')?.remove();card.append(makeFeedbackEditor(item,'incorrect',current==='incorrect'?feedback:null));});
   buttons.append(positive,partial,incorrect); card.append(buttons);

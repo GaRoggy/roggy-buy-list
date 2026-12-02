@@ -25,6 +25,9 @@ test('AI command history ships the private review, feedback, and learning contro
   assert.match(script, /makeFeedbackEditor\(item,'partial'/);
   assert.match(script, /makeFeedbackEditor\(item,'incorrect'/);
   assert.match(script, /retain_audio_for_training/);
+  assert.match(script, /Words actually spoken/);
+  assert.match(script, /body\.recording_review=\{audio_id:clip\.value,spoken_words:words\.value\.trim\(\),speaker:speaker\.value\}/);
+  assert.match(script, /\['Unsure','unknown'\]/);
   assert.match(script, /feedback_history/);
   assert.match(script, /renderFeedbackAnalysis/);
   assert.match(script, /analysis-correction/);
