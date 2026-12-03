@@ -1555,7 +1555,7 @@ function setPage(page){
  else if(page==="reminders"&&isPrimaryPage(currentPage))shelfReturnPage=currentPage;
  currentPage=page;
  window.scrollTo({top:0,behavior:"instant"});syncPageNavigation(page);
- const special=[...PRIMARY_PAGE_IDS.filter(pageId=>pageId!=="buy"),"routines","mail","drivers","reminders","budget","digestibles","front-door","network","pc-health","dough","projects","project-detail","health","vehicle","ai","questions"],isSpecial=special.includes(page);
+ const special=[...PRIMARY_PAGE_IDS.filter(pageId=>pageId!=="buy"),"routines","mail","drivers","reminders","budget","digestibles","front-door","network","pc-health","dough","projects","project-detail","health","plants","vehicle","ai","questions"],isSpecial=special.includes(page);
  $("listsPage").hidden=!(["buy","groceries"].includes(page));
  special.forEach(p=>{const el=$(p==="project-detail"?"projectDetailPage":p==="front-door"?"frontDoorPage":p==="pc-health"?"pc-healthPage":p+"Page");if(el)el.hidden=page!==p});
  $("backupBtn").style.display=isSpecial?"none":"";$("addBtn").style.display="";
@@ -1574,6 +1574,7 @@ function setPage(page){
  else if(page==="questions"){ $("pageTitle").textContent="Layne’s Questions";$("pageSubtitle").textContent="General curiosity, vocal understanding, and existing action approvals.";$("addBtn").style.display="none"; }
  else if(page==="projects"){ $("pageTitle").textContent="Projects";$("pageSubtitle").textContent="Everything with a finish line.";renderProjects(); }
  else if(page==="health"){ $("pageTitle").textContent="Garmin";$("pageSubtitle").textContent="Private health and activity records."; $("addBtn").style.display="none"; }
+ else if(page==="plants"){ $("pageTitle").textContent="Plants";$("pageSubtitle").textContent="Research and care for each pot.";$("addBtn").style.display="none";window.renderPlantsPage?.(); }
  else if(page==="vehicle"){ $("pageTitle").textContent="Vehicle";$("pageSubtitle").textContent="Maintenance and ownership."; $("addBtn").style.display="none"; }
  else if(page==="drivers"){ $("pageTitle").textContent="Bad Drivers";$("pageSubtitle").textContent="Track observations and compare demographics.";loadDrivers() }
  else if(page==="reminders"){ $("pageTitle").textContent="Reminders";$("pageSubtitle").textContent="What is coming up.";loadReminders() }

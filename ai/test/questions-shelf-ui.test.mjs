@@ -20,10 +20,10 @@ test('Layne questions shelf is owner-scoped, asynchronous, bounded and connected
   assert.match(html,/id="technicalQuestionsMetrics"/);
   assert.match(html,/id="confirmationsList"/);
   assert.match(html,/questions-shelf\.js\?v=5/);
-  assert.match(html,/questions-shelf\.css\?v=3/);
+  assert.match(html,/questions-shelf\.css\?v=4/);
   assert.match(manifest,/'questions-shelf\.js', 'questions-shelf\.css'/);
   assert.match(worker,/questions-shelf\.js\?v=5/);
-  assert.match(worker,/questions-shelf\.css\?v=3/);
+  assert.match(worker,/questions-shelf\.css\?v=4/);
   assert.match(app,/data-open-questions-confirmations/);
   assert.match(script,/session\.user\?\.id\s*!==\s*window\.ROGGY_OWNER_USER_ID/);
   assert.match(script,/category=\$\{encodeURIComponent\(category\)\}/);

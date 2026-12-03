@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="network.css?v=2">
 <link rel="stylesheet" href="pc-health.css?v=2">
 <link rel="stylesheet" href="garmin.css?v=2">
+<link rel="stylesheet" href="plants.css?v=1">
 <link rel="stylesheet" href="laynegarmin-manager.css?v=1">
 <link rel="stylesheet" href="lighting.css?v=1">
 <link rel="stylesheet" href="routines.css?v=1">
@@ -108,12 +109,13 @@
     <button class="drawer-category-toggle" type="button" aria-expanded="false" aria-controls="drawerTracking">
       <span class="drawer-category-leading">
         <span class="drawer-category-icon" aria-hidden="true">♥</span>
-        <span class="drawer-category-copy"><b>Tracking</b><small>Health and activity</small></span>
+        <span class="drawer-category-copy"><b>Tracking</b><small>Health, activity and plants</small></span>
       </span>
-      <span class="drawer-category-meta"><span class="drawer-category-count">1</span><span class="drawer-category-chevron" aria-hidden="true">⌄</span></span>
+      <span class="drawer-category-meta"><span class="drawer-category-count">2</span><span class="drawer-category-chevron" aria-hidden="true">⌄</span></span>
     </button>
     <div id="drawerTracking" class="drawer-category-items" hidden>
       <button class="page-tab drawer-page-tab" data-page="health" onclick="document.getElementById('moreToggle').checked=false"><span>Garmin</span></button>
+      <button class="page-tab drawer-page-tab" data-page="plants" onclick="document.getElementById('moreToggle').checked=false"><span>Plants</span></button>
     </div>
   </section>
 
@@ -327,16 +329,24 @@
     <dialog id="garminActivityDialog" class="garmin-activity-dialog"><div id="garminActivityDetail"></div><button id="garminActivityClose" class="secondary" type="button">Close</button></dialog>
   </main>
 </section>
+<section id="plantsPage" hidden>
+  <main class="system-main plants-main">
+    <div class="system-intro"><span class="eyebrow">PLANT TRACKING</span><h2>Plants</h2><p>Species guidance and per-pot care records. Readings appear only after a sensor is linked, calibrated and reporting.</p></div>
+    <div class="plants-toolbar"><span id="plantsStatus" class="status" role="status" aria-live="polite"></span><button id="plantsRefresh" class="secondary" type="button">Refresh</button></div>
+    <div id="plantsShelf" class="plants-shelf" aria-live="polite"></div>
+    <p class="plants-source-note">Plant images are generated representative photos, not photos of your actual plants. Species guidance is source-labeled; numeric targets may be provisional.</p>
+  </main>
+</section>
 <section id="vehiclePage" hidden><main class="system-main"><div class="vehicle-hero"><div><span class="eyebrow">MY VEHICLE</span><h2>2021 Toyota RAV4</h2><p>Maintenance, mileage, documents and accessories.</p></div><span class="vehicle-icon">◇</span></div><div class="metric-grid"><div><span>Mileage</span><b>—</b><small>Tap to add</small></div><div><span>Oil</span><b>—</b><small>No record yet</small></div><div><span>Tires</span><b>—</b><small>No record yet</small></div><div><span>Next due</span><b>—</b><small>All clear</small></div></div><div class="system-card"><b>Maintenance history</b><p>Add mileage and service records here. Upcoming mileage- and date-based maintenance will surface on Home.</p></div></main></section>
 
 <section id="aiPage" hidden>
   <main class="ai-main">
     <section class="ai-panel">
       <div class="ai-heading"><div><span class="eyebrow">YOUR PC · YOUR MODELS</span><h2>Local AI</h2></div><span id="aiConnection" class="ai-connection" role="status" data-state="offline">Not connected</span></div>
-      <p class="ai-privacy">Chat privately with your PC through Tailscale. Conversation stays in this tab and clears when you sign out or reload.</p>
+      <p class="ai-privacy">Chat privately with Layne on your PC through Tailscale. Conversation stays in this tab and clears when you sign out or reload. Plant questions include relevant research and private plant records when available.</p>
       <div class="ai-tools"><label for="aiModel">Layne local model catalog<select id="aiModel" disabled><option value="">Connect to discover models</option></select></label><button id="aiRefresh" type="button">Reconnect / refresh</button><button id="aiClear" type="button">Clear conversation</button></div>
       <p id="aiError" class="ai-error" role="alert"></p>
-      <div id="aiEmpty" class="ai-empty"><span aria-hidden="true">✦</span><h3>What’s on your mind?</h3><p>Layne routes commands to registered actions before using local conversation.<br>Only the text you enter here is sent to your PC.</p></div>
+      <div id="aiEmpty" class="ai-empty"><span aria-hidden="true">✦</span><h3>What’s on your mind?</h3><p>Layne routes commands to registered actions before using local conversation.<br>Your text and relevant private plant shelf references for plant questions are sent to your PC.</p></div>
       <div id="aiHistory" class="ai-history" role="log" aria-label="AI conversation" aria-live="polite" aria-relevant="additions text"></div>
       <form id="aiForm" class="ai-composer">
         <label for="aiPrompt">Message</label><textarea id="aiPrompt" rows="3" maxlength="12000" placeholder="Ask your local AI…" autocomplete="off" required aria-describedby="aiKeyboard"></textarea>
@@ -639,6 +649,7 @@
 <dialog id="reminderDetailDialog"><div class="detail-dialog reminder-detail-dialog"><div class="dialog-head"><div><span id="reminderDetailKicker" class="dialog-kicker">REMINDER</span><h2 id="reminderDetailTitle">Reminder</h2></div><button id="closeReminderDetail" class="plain" type="button" aria-label="Close reminder details">✕</button></div><div id="reminderDetail"></div></div></dialog>
 <dialog id="frontDoorDetailDialog"><div class="detail-dialog front-door-detail-dialog"><div class="dialog-head"><div><span class="dialog-kicker">FRONT DOOR EVENT</span><h2 id="frontDoorDetailTitle">Front Door event</h2></div><button id="closeFrontDoorDetail" class="plain" type="button" aria-label="Close Front Door event details">✕</button></div><img id="frontDoorDetailImage" class="front-door-detail-image" alt="Front Door event snapshot" hidden><p id="frontDoorDetailImageStatus" class="quiet-state">Loading private snapshot…</p><button id="frontDoorDetailImageRetry" class="secondary front-door-image-retry" type="button" hidden>Retry snapshot</button><div id="frontDoorDetailMeta" class="front-door-detail-meta"></div><p id="frontDoorDetailDescription" class="front-door-detail-description"></p><div id="frontDoorDetailFacts"></div><div id="frontDoorDetailDiagnostics"></div><section id="cameraFeedbackPanel" class="camera-feedback-panel"></section><div class="front-door-detail-actions"><button id="frontDoorDetailRestore" type="button" class="secondary" hidden>Restore event</button><button id="frontDoorDetailDelete" type="button" class="danger">Move to Recently Deleted</button></div></div></dialog>
 <dialog id="networkIncidentDialog"><div class="detail-dialog network-incident-dialog"><div class="dialog-head"><div><span class="dialog-kicker">NETWORK INCIDENT</span><h2 id="networkIncidentTitle">Incident details</h2></div><button id="closeNetworkIncident" class="plain" type="button" aria-label="Close incident details">✕</button></div><div id="networkIncidentDetail"></div></div></dialog>
+<dialog id="plantDetailDialog" class="plant-detail-dialog" aria-labelledby="plantDetailTitle"><div id="plantDetailContent" class="plant-detail-content"></div></dialog>
 
 <input id="importFile" type="file" accept="application/json" hidden>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -651,19 +662,20 @@
 <script src="list-completion.js?v=1"></script>
 <script src="owner-auth-redirect.js?v=1"></script>
 <script src="front-door-evidence.js?v=3"></script>
-<script src="app.js?v=147"></script>
+<script src="app.js?v=148"></script>
 <script src="camera-feedback.js?v=1"></script>
 <script type="module" src="lighting-ui.js?v=3"></script>
 <script type="module" src="routines.js?v=2"></script>
 <script type="module" src="layne-activity.js?v=1"></script>
 <script src="laynegarmin-manager.js?v=2"></script>
 <script type="module" src="garmin-dashboard.js?v=2"></script>
+<script type="module" src="plants.js?v=1"></script>
 <script src="push-notifications.js?v=3"></script>
 <script src="monitor-ui.js?v=53"></script>
 <script src="todos.js?v=67"></script>
 <script type="module" src="network.js?v=1"></script>
 <script type="module" src="pc-health.js?v=4"></script>
-<script type="module" src="ai-ui.js?v=49"></script>
+<script type="module" src="ai-ui.js?v=50"></script>
 <script type="module" src="voice-history.js?v=3"></script>
 <script type="module" src="questions-shelf.js?v=5"></script>
 <script src="polish.js?v=109"></script>
