@@ -1,5 +1,5 @@
 import webpush from 'npm:web-push@3.6.7';
-import { hasVerifiedCameraPerson } from './camera-evidence.ts';
+import { eligibleCameraGroupMembers, hasSupportedCameraHumanPresence } from './camera-evidence.ts';
 
 type Json = Record<string, unknown>;
 type User = { id: string };
@@ -351,7 +351,7 @@ function cameraEventInput(value: unknown, requireVerifiedPerson = true): Json {
   const capturedAt = isoField(item.captured_at, 'captured_at')!;
   const analysis = item.analysis && typeof item.analysis === 'object' && !Array.isArray(item.analysis)
     ? { ...(item.analysis as Json) } : {};
-  const verifiedPerson = hasVerifiedCameraPerson(analysis, snapshotName, capturedAt);
+  const verifiedPerson = hasSupportedCameraHumanPresence(analysis, snapshotName, capturedAt);
   if (requireVerifiedPerson && !verifiedPerson) {
     throw new PushError('CAMERA_PERSON_EVIDENCE_REQUIRED', 400);
   }
@@ -360,6 +360,8 @@ function cameraEventInput(value: unknown, requireVerifiedPerson = true): Json {
   const imageHash = textField(item.image_sha256, 'image_sha256', 64, true)!;
   if (!/^[0-9a-f]{64}$/.test(imageHash)) throw new PushError('IMAGE_SHA256_INVALID', 400);
   const sourceEventId = textField(item.source_event_id, 'source_event_id', 160) || eventKey;
+  const patternKey = textField(analysis.detector_pattern_key, 'detector_pattern_key', 160)
+    || (analysis.trigger === 'motion_detected' ? `front_door:motion:${analysis.night === true ? 'night' : 'day'}` : `front_door:${String(analysis.trigger || 'capture').slice(0, 40)}`);
   return {
     event_key: eventKey,
     camera_id: cameraId,
@@ -380,11 +382,18 @@ function cameraEventInput(value: unknown, requireVerifiedPerson = true): Json {
     capture_timestamp_origin: textField(item.capture_timestamp_origin, 'capture_timestamp_origin', 64) || 'layne_observed_utc',
     selection_method: textField(item.selection_method, 'selection_method', 80) || 'recorded_frame',
     verified_person: verifiedPerson,
+    publication_status: verifiedPerson ? 'verified_human' : 'diagnostic',
+    review_group_key: patternKey,
+    diagnostic_expires_at: verifiedPerson ? null : new Date(Date.parse(capturedAt) + 14 * 86400000).toISOString(),
   };
 }
 
 async function saveCameraEvent(user: User, value: unknown, sendNotification: boolean): Promise<Json> {
   const event = cameraEventInput(value, sendNotification);
+  const priorRows = await db(`camera_events?select=publication_status&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&event_key=eq.${encodeURIComponent(String(event.event_key))}&limit=1`);
+  const prior = firstRecord(priorRows);
+  const publicationStatus = ['verified_human', 'false_positive'].includes(String(prior?.publication_status))
+    ? prior?.publication_status : event.publication_status;
   const eventRows = await db('camera_events?on_conflict=user_id%2Cevent_key', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
@@ -400,6 +409,9 @@ async function saveCameraEvent(user: User, value: unknown, sendNotification: boo
       summary: event.summary,
       snapshot_name: event.snapshot_name,
       analysis: event.analysis,
+      publication_status: publicationStatus,
+      review_group_key: event.review_group_key,
+      diagnostic_expires_at: publicationStatus === 'verified_human' ? null : event.diagnostic_expires_at,
       user_id: user.id,
     }]),
   });
@@ -545,7 +557,7 @@ async function saveCameraFeedback(user: User, value: unknown): Promise<Json> {
   const requestId = input.request_id === undefined ? crypto.randomUUID() : uuidField(input.request_id, 'request_id');
   const imageHash = textField(input.image_sha256, 'image_sha256', 64, true)!;
   if (!/^[0-9a-f]{64}$/.test(imageHash)) throw new PushError('IMAGE_SHA256_INVALID', 400);
-  const images = await db(`camera_images?select=image_id,activity_event_id,user_id,content_sha256&image_id=eq.${encodeURIComponent(imageId)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
+  const images = await db(`camera_images?select=image_id,activity_event_id,user_id,content_sha256,camera_event_record_id&image_id=eq.${encodeURIComponent(imageId)}&activity_event_id=eq.${encodeURIComponent(activityEventId)}&user_id=eq.${encodeURIComponent(user.id)}&limit=1`);
   const imageRecord = firstRecord(images);
   if (!imageRecord) throw new PushError('CAMERA_IMAGE_NOT_FOUND', 404, { retryable: false });
   if (typeof imageRecord.content_sha256 === 'string' && imageRecord.content_sha256 !== imageHash) {
@@ -599,6 +611,17 @@ async function saveCameraFeedback(user: User, value: unknown): Promise<Json> {
         detection_correctness: detectorCorrectness,
       }),
     });
+    if (eventPresence === 'no_person_present') {
+      await db(`camera_events?user_id=eq.${encodeURIComponent(user.id)}&id=in.(${encodeURIComponent(String(imageRecord.camera_event_record_id || ''))})`, {
+        method: 'PATCH', headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ publication_status: 'false_positive' }),
+      });
+    } else if (eventPresence === 'person_present') {
+      await db(`camera_events?user_id=eq.${encodeURIComponent(user.id)}&id=in.(${encodeURIComponent(String(imageRecord.camera_event_record_id || ''))})`, {
+        method: 'PATCH', headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ publication_status: 'verified_human', diagnostic_expires_at: null }),
+      });
+    }
   };
   const duplicateRows = await db(`camera_image_feedback_revisions?select=id,revision&user_id=eq.${encodeURIComponent(user.id)}&image_id=eq.${encodeURIComponent(imageId)}&request_id=eq.${encodeURIComponent(requestId)}&limit=1`);
   const duplicate = firstRecord(duplicateRows);
@@ -684,6 +707,182 @@ async function saveCameraFeedback(user: User, value: unknown): Promise<Json> {
     image_feedback_changed: imageFeedbackChanged,
     event_feedback_revision: eventRevision,
   };
+}
+
+function uuidList(value: unknown, name: string, max = 300): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > max) throw new PushError(`${name.toUpperCase()}_INVALID`, 400);
+  return [...new Set(value.map((item, index) => uuidField(item, `${name}_${index}`)))];
+}
+
+function inFilter(values: string[]): string { return `in.(${values.map(encodeURIComponent).join(',')})`; }
+
+async function saveCameraFeedbackGroup(user: User, value: unknown): Promise<Json> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PushError('CAMERA_FEEDBACK_GROUP_REQUIRED', 400);
+  const input = value as Json;
+  const groupKey = textField(input.group_key, 'group_key', 160, true)!;
+  const requestId = input.request_id === undefined ? crypto.randomUUID() : uuidField(input.request_id, 'request_id');
+  const label = enumField(input.label, 'label', ['no_person_present', 'person_present', 'uncertain'] as const)!;
+  const explanation = textField(input.explanation, 'explanation', 1200);
+  const activityIds = uuidList(input.activity_event_ids, 'activity_event_ids');
+  const activities = await db(`camera_activity_events?select=id,camera_id&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&id=${inFilter(activityIds)}`);
+  const validActivities = Array.isArray(activities) ? activities.filter((row) => row && row.camera_id === 'front_door') as Json[] : [];
+  if (validActivities.length !== activityIds.length) throw new PushError('CAMERA_GROUP_MEMBERS_NOT_FOUND', 404, { retryable: false });
+  const validActivityIds = validActivities.map((row) => String(row.id));
+  const imageRows = await db(`camera_images?select=image_id,activity_event_id,camera_event_record_id&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&activity_event_id=${inFilter(validActivityIds)}`);
+  const images = Array.isArray(imageRows) ? imageRows.filter((row) => row && typeof row.image_id === 'string') as Json[] : [];
+  if (!images.length) throw new PushError('CAMERA_GROUP_IMAGES_NOT_FOUND', 404, { retryable: false });
+  const recordIds = [...new Set(images.map((row) => String(row.camera_event_record_id)).filter(Boolean))];
+  const eventRows = await db(`camera_events?select=id,event_key,snapshot_name,analysis,review_group_key,publication_status&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&id=${inFilter(recordIds)}`);
+  const allEvents = Array.isArray(eventRows) ? eventRows.filter((row) => row && typeof row.id === 'string') as Json[] : [];
+  if (allEvents.length !== recordIds.length || allEvents.some((row) => row.review_group_key !== groupKey)) {
+    throw new PushError('CAMERA_GROUP_KEY_MISMATCH', 409, { retryable: false });
+  }
+  // A visual detector group can contain both false candidates and verified visits.
+  // Never apply a bulk review to a visit that contains any verified human event.
+  const eligible = eligibleCameraGroupMembers(images, allEvents);
+  const eligibleImages = eligible.images;
+  const eligibleActivityIds = eligible.activityEventIds;
+  const eligibleRecordIds = eligible.cameraEventRecordIds;
+  const events = eligible.events;
+  if (!eligibleImages.length || !eligibleActivityIds.length || !events.length) {
+    throw new PushError('CAMERA_GROUP_NO_DIAGNOSTIC_MEMBERS', 409, { retryable: false });
+  }
+  const duplicateRows = await db(`camera_feedback_group_revisions?select=id,revision&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&group_key=eq.${encodeURIComponent(groupKey)}&request_id=eq.${encodeURIComponent(requestId)}&limit=1`);
+  const duplicate = firstRecord(duplicateRows);
+  if (duplicate) return { ok: true, duplicate: true, group_revision: duplicate };
+  const latestGroupRows = await db(`camera_feedback_group_revisions?select=revision&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&group_key=eq.${encodeURIComponent(groupKey)}&order=revision.desc&limit=1`);
+  const latestGroup = firstRecord(latestGroupRows);
+  const groupRows = await db('camera_feedback_group_revisions?select=id,revision,group_key,label,adaptation_rule_key', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify([{ user_id: user.id, camera_id: 'front_door', group_key: groupKey,
+      revision: (Number(latestGroup?.revision) || 0) + 1, request_id: requestId, label, explanation,
+      member_activity_event_ids: eligibleActivityIds, member_image_ids: eligibleImages.map((row) => row.image_id),
+      adaptation_rule_key: label === 'no_person_present' ? groupKey : null }]),
+  });
+  const groupRevision = firstRecord(groupRows);
+  if (!groupRevision) throw new PushError('CAMERA_GROUP_FEEDBACK_SAVE_FAILED', 503);
+
+  const imageIds = eligibleImages.map((row) => String(row.image_id));
+  const latestImageRows = await db(`camera_image_feedback_revisions?select=image_id,revision&user_id=eq.${encodeURIComponent(user.id)}&image_id=${inFilter(imageIds)}&order=revision.desc&limit=${Math.min(1000, imageIds.length * 5)}`);
+  const imageRevisionById = new Map<string, number>();
+  if (Array.isArray(latestImageRows)) for (const row of latestImageRows as Json[]) if (typeof row.image_id === 'string' && !imageRevisionById.has(row.image_id)) imageRevisionById.set(row.image_id, Number(row.revision) || 0);
+  const imageFeedbackRows = await db('camera_image_feedback_revisions?select=id,image_id,revision', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify(eligibleImages.map((row) => ({ user_id: user.id, image_id: row.image_id,
+      activity_event_id: row.activity_event_id, revision: (imageRevisionById.get(String(row.image_id)) || 0) + 1,
+      request_id: crypto.randomUUID(), person_visibility: label === 'no_person_present' ? 'no_person_visible' : label === 'person_present' ? 'person_visible' : 'unsure',
+      description_accuracy: label === 'no_person_present' ? 'incorrect' : null, description_comment: explanation,
+      capture_effectiveness: null, capture_comment: null, is_deleted: false, interpretation_status: 'not_applicable' }))),
+  });
+  const latestEventRows = await db(`camera_event_feedback_revisions?select=activity_event_id,revision&user_id=eq.${encodeURIComponent(user.id)}&activity_event_id=${inFilter(eligibleActivityIds)}&order=revision.desc&limit=${Math.min(1000, eligibleActivityIds.length * 5)}`);
+  const eventRevisionById = new Map<string, number>();
+  if (Array.isArray(latestEventRows)) for (const row of latestEventRows as Json[]) if (typeof row.activity_event_id === 'string' && !eventRevisionById.has(row.activity_event_id)) eventRevisionById.set(row.activity_event_id, Number(row.revision) || 0);
+  const eventFeedbackRows = await db('camera_event_feedback_revisions?select=id,activity_event_id,revision', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify(eligibleActivityIds.map((id) => ({ user_id: user.id, activity_event_id: id,
+      revision: (eventRevisionById.get(id) || 0) + 1, request_id: crypto.randomUUID(),
+      person_presence: label === 'no_person_present' ? 'no_person_present' : label === 'person_present' ? 'person_present' : 'unknown',
+      detector_correctness: label === 'no_person_present' ? 'incorrect' : label === 'person_present' ? 'correct' : 'uncertain',
+      event_comment: explanation, is_deleted: false }))),
+  });
+  const presence = label === 'no_person_present' ? 'no_person_present' : label === 'person_present' ? 'person_present' : 'unknown';
+  const correctness = label === 'no_person_present' ? 'incorrect' : label === 'person_present' ? 'correct' : 'uncertain';
+  await db(`camera_activity_events?user_id=eq.${encodeURIComponent(user.id)}&id=${inFilter(eligibleActivityIds)}`, {
+    method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ actual_person_presence: presence, detection_correctness: correctness }),
+  });
+  await db(`camera_events?user_id=eq.${encodeURIComponent(user.id)}&id=${inFilter(eligibleRecordIds)}`, {
+    method: 'PATCH', headers: { Prefer: 'return=minimal' },
+    body: JSON.stringify({ publication_status: label === 'no_person_present' ? 'false_positive' : label === 'person_present' ? 'verified_human' : 'diagnostic',
+      diagnostic_expires_at: label === 'person_present' ? null : new Date(Date.now() + 14 * 86400000).toISOString() }),
+  });
+
+  let adaptation: Json | null = null;
+  if (label === 'no_person_present' && events.length >= 3) {
+    const prior = await db(`camera_detection_adaptation_revisions?select=revision&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&rule_key=eq.${encodeURIComponent(groupKey)}&order=revision.desc&limit=1`);
+    if (!firstRecord(prior)) {
+      const representative = events[0];
+      const analysis = representative.analysis && typeof representative.analysis === 'object' ? representative.analysis as Json : {};
+      const detection = analysis.detection_evidence && typeof analysis.detection_evidence === 'object' ? analysis.detection_evidence as Json : {};
+      const boxes = Array.isArray(detection.boxes) ? detection.boxes : [];
+      const firstBox = boxes.find((row) => row && typeof row === 'object' && Array.isArray((row as Json).box)) as Json | undefined;
+      const rule = { kind: 'owner_reviewed_negative_background_patch', anchor_snapshot_name: representative.snapshot_name,
+        anchor_box: Array.isArray(firstBox?.box) ? firstBox.box : [0.15, 0.2, 0.85, 0.9],
+        gray_correlation_min: 0.94, edge_correlation_min: 0.80, box_overlap_min: 0.20,
+        scene_duplicate_hamming_max: 8, scene_duplicate_window_hours: 48 };
+      const rows = await db('camera_detection_adaptation_revisions?select=id,rule_key,revision,lifecycle_status', {
+        method: 'POST', headers: { Prefer: 'return=representation' },
+        body: JSON.stringify([{ user_id: user.id, camera_id: 'front_door', rule_key: groupKey, revision: 1,
+          lifecycle_status: 'proposed', rule,
+          evidence: { group_key: groupKey, false_feedback_member_count: events.length,
+            positive_validation: { status: 'pending', minimum_samples: 5 }, member_event_keys: events.map((row) => row.event_key) },
+          explanation: explanation || 'Owner marked this visually grouped pattern as containing no person.', request_id: crypto.randomUUID() }]),
+      });
+      adaptation = firstRecord(rows);
+    }
+  }
+  return { ok: true, group_revision: groupRevision,
+    image_feedback_count: Array.isArray(imageFeedbackRows) ? imageFeedbackRows.length : 0,
+    event_feedback_count: Array.isArray(eventFeedbackRows) ? eventFeedbackRows.length : 0, adaptation };
+}
+
+async function reviewCameraAdaptation(user: User, value: unknown): Promise<Json> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PushError('CAMERA_ADAPTATION_REVIEW_REQUIRED', 400);
+  const input = value as Json;
+  const ruleKey = textField(input.rule_key, 'rule_key', 160, true)!;
+  const action = enumField(input.action, 'action', ['approve', 'reject', 'rollback'] as const)!;
+  const requestId = input.request_id === undefined ? crypto.randomUUID() : uuidField(input.request_id, 'request_id');
+  const rows = await db(`camera_detection_adaptation_revisions?select=rule_key,revision,rule,evidence,explanation&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&rule_key=eq.${encodeURIComponent(ruleKey)}&order=revision.desc&limit=1`);
+  const latest = firstRecord(rows);
+  if (!latest) throw new PushError('CAMERA_ADAPTATION_NOT_FOUND', 404, { retryable: false });
+  const status = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : 'rolled_back';
+  const saved = await db('camera_detection_adaptation_revisions?select=id,rule_key,revision,lifecycle_status', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify([{ user_id: user.id, camera_id: 'front_door', rule_key: ruleKey,
+      revision: Number(latest.revision) + 1, lifecycle_status: status, rule: latest.rule,
+      evidence: latest.evidence, explanation: textField(input.explanation, 'explanation', 1200) || latest.explanation,
+      request_id: requestId }]),
+  });
+  return { ok: true, adaptation: firstRecord(saved), active_after_local_validation: false };
+}
+
+async function cameraLearningPolicy(user: User): Promise<Json> {
+  const rows = await db(`camera_detection_adaptation_revisions?select=rule_key,revision,lifecycle_status,rule,evidence,explanation,created_at&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&order=revision.desc&limit=500`);
+  const latest = new Map<string, Json>();
+  if (Array.isArray(rows)) for (const row of rows as Json[]) if (typeof row.rule_key === 'string' && !latest.has(row.rule_key)) latest.set(row.rule_key, row);
+  return { ok: true, policies: [...latest.values()] };
+}
+
+async function recordCameraAdaptationValidation(user: User, value: unknown): Promise<Json> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new PushError('CAMERA_ADAPTATION_VALIDATION_REQUIRED', 400);
+  const input = value as Json;
+  const ruleKey = textField(input.rule_key, 'rule_key', 160, true)!;
+  const approvedRevision = Number(input.approved_revision);
+  const validation = input.validation && typeof input.validation === 'object' && !Array.isArray(input.validation)
+    ? input.validation as Json : {};
+  if (!Number.isInteger(approvedRevision) || validation.status !== 'passed'
+      || Number(validation.sample_count) < 5 || Number(validation.false_suppressions) !== 0) {
+    throw new PushError('CAMERA_ADAPTATION_POSITIVE_VALIDATION_REQUIRED', 400, { retryable: false });
+  }
+  const rows = await db(`camera_detection_adaptation_revisions?select=rule_key,revision,lifecycle_status,rule,evidence,explanation&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&rule_key=eq.${encodeURIComponent(ruleKey)}&order=revision.desc&limit=1`);
+  const latest = firstRecord(rows);
+  const currentEvidence = latest?.evidence && typeof latest.evidence === 'object' ? latest.evidence as Json : {};
+  const currentValidation = currentEvidence.positive_validation && typeof currentEvidence.positive_validation === 'object'
+    ? currentEvidence.positive_validation as Json : {};
+  if (latest?.lifecycle_status === 'deployed' && Number(currentValidation.approved_revision) === approvedRevision) {
+    return { ok: true, duplicate: true, revision: latest.revision };
+  }
+  if (latest?.lifecycle_status !== 'approved' || Number(latest.revision) !== approvedRevision) {
+    throw new PushError('CAMERA_ADAPTATION_APPROVAL_STALE', 409, { retryable: false });
+  }
+  const evidence = { ...currentEvidence, positive_validation: { ...validation, approved_revision: approvedRevision, status: 'passed' } };
+  const saved = await db('camera_detection_adaptation_revisions?select=rule_key,revision,lifecycle_status,evidence', {
+    method: 'POST', headers: { Prefer: 'return=representation' },
+    body: JSON.stringify([{ user_id: user.id, camera_id: 'front_door', rule_key: ruleKey,
+      revision: Number(latest.revision) + 1, lifecycle_status: 'deployed', rule: latest.rule,
+      evidence, explanation: latest.explanation,
+      request_id: crypto.randomUUID() }]),
+  });
+  return { ok: true, adaptation: firstRecord(saved) };
 }
 
 async function saveCameraFeedbackInterpretation(user: User, value: unknown): Promise<Json> {
@@ -914,6 +1113,10 @@ async function handle(req: Request): Promise<Response> {
   if (action === 'camera_event') return json(await saveCameraEvent(user, body.event, true), 200, origin);
   if (action === 'camera_capture') return json(await saveCameraEvent(user, body.event, false), 200, origin);
   if (action === 'camera_feedback') return json(await saveCameraFeedback(user, body.feedback), 200, origin);
+  if (action === 'camera_feedback_group') return json(await saveCameraFeedbackGroup(user, body.feedback_group), 200, origin);
+  if (action === 'camera_adaptation_review') return json(await reviewCameraAdaptation(user, body.adaptation), 200, origin);
+  if (action === 'camera_learning_policy') return json(await cameraLearningPolicy(user), 200, origin);
+  if (action === 'camera_adaptation_validation') return json(await recordCameraAdaptationValidation(user, body.validation), 200, origin);
   if (action === 'camera_feedback_interpretation') return json(await saveCameraFeedbackInterpretation(user, body.interpretation), 200, origin);
   if (action === 'cleanup_camera_events') return json(await cleanupCameraEvents(user), 200, origin);
   throw new PushError('ACTION_NOT_SUPPORTED', 400);

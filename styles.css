@@ -2000,3 +2000,16 @@ html{background:#140a29!important}
 .front-door-detail-facts span{line-height:1.3}
 @media(max-width:680px){.front-door-learning-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.camera-feedback-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.front-door-event-row{grid-template-columns:minmax(0,1fr)}.front-door-review-action{justify-self:end}.camera-feedback-event-grid{grid-template-columns:1fr}.camera-feedback-heading{flex-direction:column}.camera-feedback-actions>*{flex:1}}
+/* Camera diagnostics are grouped for review without changing their retained evidence. */
+.front-door-diagnostic-group{margin:0 0 1rem;padding:.85rem;border:1px solid var(--line,#d6dbe3);border-radius:16px;background:var(--surface,#fff)}
+.front-door-group-review{display:grid;gap:.65rem;padding:.7rem .25rem .1rem}
+.front-door-group-review>small,.front-door-adaptation-card small{color:var(--muted,#637083);overflow-wrap:anywhere}
+.front-door-group-review label{display:grid;gap:.35rem;font-size:.88rem;font-weight:600}
+.front-door-group-review textarea{min-height:4.5rem;resize:vertical;border:1px solid var(--line,#d6dbe3);border-radius:10px;padding:.65rem;font:inherit;background:var(--surface,#fff);color:inherit}
+.front-door-adaptation-review{display:grid;gap:.8rem;margin:1rem 0;padding:1rem;border:1px solid var(--line,#d6dbe3);border-radius:18px;background:var(--surface,#fff)}
+.front-door-adaptation-head{display:flex;justify-content:space-between;gap:1rem;align-items:start}
+.front-door-adaptation-head h3{margin:.2rem 0}.front-door-adaptation-head p{max-width:34rem;margin:.2rem 0;color:var(--muted,#637083);font-size:.9rem}
+.front-door-adaptation-card{display:grid;gap:.55rem;padding:.8rem;border-radius:12px;background:var(--surface-soft,#f4f6f9)}
+.front-door-adaptation-card>div:first-child{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.front-door-adaptation-card>div:last-child{display:flex;gap:.55rem;flex-wrap:wrap}.front-door-adaptation-card p{margin:0}
+@media(max-width:650px){.front-door-adaptation-head{display:grid}.front-door-group-review .front-door-review-action,.front-door-adaptation-card button{width:100%}}

@@ -145,7 +145,7 @@ const SMART_HOME_API=(window.ROGGY_SMART_HOME_API||window.ROGGY_AI_CONFIG?.smart
 const CAMERA_API=(window.ROGGY_AI_CONFIG?.bridgeUrl||"").replace(/\/$/,"");
 let smartHomeState={devices:[],rooms:[],events:[],diagnostics:null,voice:null},smartHomeLoaded=false,smartHomeUnavailable=false,smartHomeFailure=null,smartHomeLoading=null,smartHomeRefreshTimer=null,smartHomeRefreshQueued=false,smartHomeLastRefreshAt=0,smartHomeStreamPromise=null,smartHomeStreamAbort=null,smartHomeStreamRetry=null,smartHomeStreamRetryDelayMs=15000,smartHomeLastEventId="",smartHomeStreamStatus="disconnected",smartHomeTranscriptStreamPromise=null,smartHomeTranscriptStreamAbort=null,smartHomeTranscriptStreamRetry=null,smartHomeTranscriptStreamRetryDelayMs=1000,smartHomeTranscriptStreamGeneration=0,smartHomeTranscriptLastEventId="",smartHomeTranscriptStreamStatus="disconnected",smartHomeControlAllowed=false,smartHomeAccessToken="",smartHomePendingActions=new Map(),smartHomeActionSequence=0;
 let layneChatMessages=[],layneChatBusy=false,layneChatError="",laynePendingAction=null,layneSessionId=null;
-let frontDoorEvents=[],frontDoorView="active",frontDoorLoaded=false,frontDoorLoading=null,frontDoorLoadError="",frontDoorFrameBusy=false,frontDoorFrameUrls=new Map(),frontDoorThumbnailUrls=new Map(),frontDoorThumbnailLoads=new Map(),frontDoorThumbnailQueue=[],frontDoorThumbnailQueued=new Set(),frontDoorThumbnailObserver=null,frontDoorThumbnailActive=0,frontDoorThumbnailToken=0,frontDoorRenderSignature="",frontDoorDeepLinkKey="",frontDoorDetailImageUrl="",frontDoorDetailRequestToken=0,frontDoorState=null,frontDoorStateLoading=null,frontDoorStateAttempted=false,frontDoorStateRetryTimer=null,frontDoorStateRetryDelayMs=5000,frontDoorAnalyzeBusy=false,frontDoorAnalyzeError="";
+let frontDoorEvents=[],frontDoorAdaptations=[],frontDoorView="active",frontDoorLoaded=false,frontDoorLoading=null,frontDoorLoadError="",frontDoorFrameBusy=false,frontDoorFrameUrls=new Map(),frontDoorThumbnailUrls=new Map(),frontDoorThumbnailLoads=new Map(),frontDoorThumbnailQueue=[],frontDoorThumbnailQueued=new Set(),frontDoorThumbnailObserver=null,frontDoorThumbnailActive=0,frontDoorThumbnailToken=0,frontDoorRenderSignature="",frontDoorDeepLinkKey="",frontDoorDetailImageUrl="",frontDoorDetailRequestToken=0,frontDoorState=null,frontDoorStateLoading=null,frontDoorStateAttempted=false,frontDoorStateRetryTimer=null,frontDoorStateRetryDelayMs=5000,frontDoorAnalyzeBusy=false,frontDoorAnalyzeError="",frontDoorAdaptationsLoadedAt=0;
 const FRONT_DOOR_THUMBNAIL_CONCURRENCY=3,FRONT_DOOR_THUMBNAIL_CACHE_LIMIT=60;
 
 
@@ -263,6 +263,9 @@ async function analyzeFrontDoor(){
 function frontDoorHasVerifiedPersonEvidence(analysis,snapshotName,capturedAt){
  return typeof FrontDoorEvidence!=="undefined"&&FrontDoorEvidence.hasVerifiedPerson(analysis,snapshotName,capturedAt);
 }
+function frontDoorHasSupportedHumanPresence(analysis,snapshotName,capturedAt){
+ return typeof FrontDoorEvidence!=="undefined"&&FrontDoorEvidence.hasSupportedHumanPresence(analysis,snapshotName,capturedAt);
+}
 function frontDoorRowIsNoteworthy(row){
  const analysis=row?.analysis&&typeof row.analysis==="object"?row.analysis:{};
  const snapshotName=frontDoorSnapshotName(row?.snapshot_name||row?.event_key||"");
@@ -274,7 +277,9 @@ function frontDoorRows(){
   if(!frontDoorSnapshotName(row?.snapshot_name||row?.event_key||""))return false;
   const captured=new Date(row.captured_at||0).getTime();if(!Number.isFinite(captured)||captured<cutoff)return false;
   if(frontDoorView==="trash")return !!row.deleted_at&&new Date(row.trash_expires_at||0).getTime()>now;
-  return !row.deleted_at;
+  if(row.deleted_at)return false;
+  if(frontDoorView==="diagnostics")return row.publication_status!=="verified_human";
+  return row.publication_status==="verified_human"||(!row.publication_status&&frontDoorHasSupportedHumanPresence(row.analysis||{},row.snapshot_name,row.captured_at));
  }).sort((a,b)=>new Date(b.captured_at||0)-new Date(a.captured_at||0));
 }
 function frontDoorSnapshotName(value){
@@ -288,7 +293,7 @@ function frontDoorLocalRows(payload){
   const snapshotName=frontDoorSnapshotName(data.snapshot_name||data.snapshot_path);
   const capturedAt=data.timestamp||event.timestamp;
   if(!snapshotName||!capturedAt||typeof FrontDoorEvidence==="undefined"||!FrontDoorEvidence.shouldIncludeLocalEvent(event?.type,data,snapshotName,capturedAt))return null;
-  return {id:`local-camera:${snapshotName}`,event_key:snapshotName,camera_id:"front_door",camera_name:String(data.camera_name||"Front Door Cam"),location:String(data.location||"front_door"),captured_at:capturedAt,analysis_completed_at:data.analysis_completed_at||null,short_description:String(data.short_description||"Front door scene"),full_description:String(data.full_description||data.summary||"No description available."),summary:String(data.summary||data.full_description||"No description available."),snapshot_name:snapshotName,analysis:data,deleted_at:null,trash_expires_at:null,source:"local_runtime"};
+  return {id:`local-camera:${snapshotName}`,event_key:snapshotName,camera_id:"front_door",camera_name:String(data.camera_name||"Front Door Cam"),location:String(data.location||"front_door"),captured_at:capturedAt,analysis_completed_at:data.analysis_completed_at||null,short_description:String(data.short_description||"Front door scene"),full_description:String(data.full_description||data.summary||"No description available."),summary:String(data.summary||data.full_description||"No description available."),snapshot_name:snapshotName,analysis:data,publication_status:data.publication_status||(FrontDoorEvidence.hasSupportedHumanPresence(data,snapshotName,capturedAt)?"verified_human":"diagnostic"),review_group_key:String(data.detector_pattern_key||data.review_group_key||`${data.trigger||event.type}:front_door`),deleted_at:null,trash_expires_at:null,source:"local_runtime"};
  }).filter(Boolean);
 }
 async function attachFrontDoorFeedbackMetadata(session,rows){
@@ -396,20 +401,71 @@ function hydrateFrontDoorThumbnails(rows,token){
   if(frontDoorThumbnailObserver)frontDoorThumbnailObserver.observe(target);else queueFrontDoorThumbnail(row,token);
  });
 }
+function ensureFrontDoorReviewUi(){
+ const tabs=document.querySelector(".front-door-view-tabs");
+ if(tabs&&!tabs.querySelector('[data-front-door-view="diagnostics"]')){const button=document.createElement("button");button.type="button";button.className="front-door-view-tab";button.dataset.frontDoorView="diagnostics";button.textContent="Diagnostics";button.onclick=()=>{frontDoorView="diagnostics";renderFrontDoorEvents()};tabs.append(button)}
+ const toolbar=document.querySelector(".front-door-event-toolbar");
+ if(toolbar&&!$("frontDoorAdaptationReview")){const section=document.createElement("section");section.id="frontDoorAdaptationReview";section.className="front-door-adaptation-review";toolbar.before(section)}
+}
+async function loadFrontDoorAdaptations(session){
+ if(Date.now()-frontDoorAdaptationsLoadedAt<300000)return;
+ const {data,error}=await sb.from("camera_detection_adaptation_revisions").select("rule_key,revision,lifecycle_status,rule,evidence,explanation,created_at").eq("user_id",session.user.id).eq("camera_id","front_door").order("revision",{ascending:false}).limit(200);
+ if(error)return;const latest=new Map();for(const row of data||[])if(!latest.has(row.rule_key))latest.set(row.rule_key,row);
+ frontDoorAdaptations=[...latest.values()];frontDoorAdaptationsLoadedAt=Date.now();
+}
+function renderFrontDoorAdaptations(){
+ const root=$("frontDoorAdaptationReview");if(!root)return;
+ const pending=frontDoorAdaptations.filter(item=>["proposed","approved","deployed"].includes(item.lifecycle_status));
+ root.replaceChildren();
+ const head=document.createElement("div");head.className="front-door-adaptation-head";head.innerHTML='<div><span class="eyebrow">CAMERA LEARNING</span><h3>Persistent pattern adaptations</h3></div><p>Rules stay camera-specific and keep a revision history. Layne validates approved rules against retained human clips before activation.</p>';root.append(head);
+ if(!pending.length){const empty=document.createElement("p");empty.className="quiet-state";empty.textContent="No camera-specific adaptation is waiting for review.";root.append(empty);return}
+ for(const item of pending){const evidence=item.evidence||{},validation=evidence.positive_validation||{},card=document.createElement("article");card.className="front-door-adaptation-card";
+  const title=document.createElement("div"),key=document.createElement("b"),state=document.createElement("span");key.textContent=item.rule_key;state.textContent=`${item.lifecycle_status} · revision ${Number(item.revision)||1}`;title.append(key,state);
+  const explanation=document.createElement("p");explanation.textContent=item.explanation||"No explanation supplied.";
+  const details=document.createElement("small");details.textContent=`${Number(evidence.false_feedback_member_count||evidence.retained_false_candidate_count||0)} false-pattern examples · positive clip validation ${validation.status||"documented"}`;
+  const actions=document.createElement("div"),makeButton=(action,label,style="secondary")=>{const button=document.createElement("button");button.type="button";button.className=style;button.dataset.adaptationAction=action;button.dataset.adaptationKey=item.rule_key;button.textContent=label;button.onclick=()=>reviewFrontDoorAdaptation(item.rule_key,action);return button};
+  if(item.lifecycle_status==="proposed"){actions.append(makeButton("approve","Approve for local validation"),makeButton("reject","Reject","front-door-review-action"))}else actions.append(makeButton("rollback","Roll back"));
+  card.append(title,explanation,details,actions);root.append(card);
+ }
+}
+async function reviewFrontDoorAdaptation(ruleKey,action){
+ const response=await sb.functions.invoke("push-notifications",{body:{action:"camera_adaptation_review",adaptation:{rule_key:ruleKey,action,request_id:crypto.randomUUID()}}});
+ if(response.error||!response.data?.ok){$("frontDoorEventStatus").textContent="Could not save this adaptation review.";return}
+ frontDoorAdaptationsLoadedAt=0;const {data:{session}}=await sb.auth.getSession();if(session)await loadFrontDoorAdaptations(session);renderFrontDoorAdaptations();
+ $("frontDoorEventStatus").textContent=action==="approve"?"Approval saved. Layne will validate the rule against retained human clips before activating it.":action==="reject"?"Adaptation rejected; its history is retained.":"Adaptation rolled back; its history is retained.";
+}
+async function saveFrontDoorGroupFeedback(groupKey,label){
+ const note=document.querySelector(`[data-group-explanation="${CSS.escape(groupKey)}"]`)?.value?.trim()||"";
+ const members=frontDoorEvents.filter(row=>row.publication_status!=="verified_human"&&String(row.review_group_key||row.analysis?.detector_pattern_key||"")===String(groupKey)&&row.camera_image?.activity_event_id);
+ const activityIds=[...new Set(members.map(row=>row.camera_image.activity_event_id))];
+ if(!activityIds.length){$("frontDoorEventStatus").textContent="This local diagnostic pattern has no cloud review record yet.";return}
+ if(label==="uncertain"&&!note){$("frontDoorEventStatus").textContent="Add a correction or explanation before saving.";return}
+ const response=await sb.functions.invoke("push-notifications",{body:{action:"camera_feedback_group",feedback_group:{group_key:groupKey,label,explanation:note||null,activity_event_ids:activityIds,request_id:crypto.randomUUID()}}});
+ if(response.error||!response.data?.ok){$("frontDoorEventStatus").textContent="Could not save grouped camera feedback.";return}
+ $("frontDoorEventStatus").textContent=label==="no_person_present"?`Marked ${response.data.image_feedback_count||members.length} similar captures as false detections. They remain in diagnostics.`:"Saved Layne’s corrected explanation for this group.";
+ frontDoorAdaptationsLoadedAt=0;await loadFrontDoorEvents({runCleanup:false});
+}
 function renderFrontDoorEvents(){
  const root=$("frontDoorEventList"),status=$("frontDoorEventStatus");if(!root)return;
+ ensureFrontDoorReviewUi();
  document.querySelectorAll(".front-door-view-tab").forEach(button=>button.classList.toggle("active",button.dataset.frontDoorView===frontDoorView));
  if(!smartHomeControlAllowed){revokeFrontDoorThumbnailImages();revokeFrontDoorDetailImage();if($("frontDoorDetailDialog")?.open)$("frontDoorDetailDialog").close();root.innerHTML='<div class="system-card"><b>Sign in to view Front Door events.</b><p>Camera metadata and snapshots stay owner-only.</p></div>';if(status)status.textContent="";if(typeof CameraFeedback!=="undefined"){CameraFeedback.renderSummary([]);CameraFeedback.clear?.()}return}
  if(!frontDoorLoaded){frontDoorRenderSignature="";root.innerHTML='<div class="system-card"><b>Loading Front Door events…</b></div>';if(typeof CameraFeedback!=="undefined")CameraFeedback.renderSummary([]);return}
  if(frontDoorLoadError&&!frontDoorEvents.length){frontDoorRenderSignature="";root.innerHTML=`<div class="system-card front-door-event-error"><b>Front Door events are unavailable.</b><p>${esc(frontDoorLoadError)}</p><button type="button" class="secondary" data-front-door-retry>Try again</button></div>`;root.querySelector("[data-front-door-retry]").onclick=()=>{frontDoorLoaded=false;frontDoorLoadError="";renderFrontDoorEvents();loadFrontDoorEvents({runCleanup:false}).catch(()=>{})};if(status)status.textContent="";renderFrontDoorSummary();if(typeof CameraFeedback!=="undefined")CameraFeedback.renderSummary([]);return}
  const rows=frontDoorRows();
- const signature=JSON.stringify([frontDoorView,frontDoorLoadError,rows.map(row=>[row.id,row.event_key,row.captured_at,row.snapshot_name,row.short_description,row.full_description,row.deleted_at,row.trash_expires_at,row.analysis,row.camera_image,row.camera_feedback,row.camera_event_feedback,row.camera_interpretation])]);
+ const signature=JSON.stringify([frontDoorView,frontDoorLoadError,rows.map(row=>[row.id,row.event_key,row.captured_at,row.snapshot_name,row.short_description,row.full_description,row.publication_status,row.review_group_key,row.deleted_at,row.trash_expires_at,row.analysis,row.camera_image,row.camera_feedback,row.camera_event_feedback,row.camera_interpretation])]);
  if(signature===frontDoorRenderSignature){renderFrontDoorSummary();return}
  frontDoorRenderSignature=signature;
  const thumbnailToken=frontDoorThumbnailToken;
- root.innerHTML=rows.length?rows.map(row=>{const feedback=row.camera_feedback,status=feedback?(row.camera_interpretation?"Review saved · candidate lesson":"Review saved · interpretation pending"):"Not reviewed";return `<div class="front-door-event-row"><button type="button" class="front-door-event-card" data-front-door-event="${esc(row.id)}"><span class="front-door-event-thumb" data-front-door-thumbnail="${esc(row.id)}">${frontDoorThumbnailPlaceholder(row)}</span><span class="front-door-event-copy"><b>${esc(row.short_description||"Front door scene")}</b><small>${esc(row.camera_name||"Front Door Cam")} · ${esc(cameraLocationLabel(row.location))} · ${esc(status)}</small></span><time>${esc(smartTime(row.captured_at))}</time></button><button type="button" class="front-door-review-action" data-front-door-review="${esc(row.id)}">${feedback?"Review":"Add feedback"}</button></div>`}).join(""):'<div class="system-card"><b>'+ (frontDoorView==="trash"?'Recently Deleted is empty.':'No Front Door captures in the last 14 days.')+'</b><p>Saved camera photographs will appear here automatically.</p></div>';
+ const grouped=new Map();
+ if(frontDoorView==="diagnostics")for(const row of rows){const key=String(row.review_group_key||row.analysis?.detector_pattern_key||row.event_key);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(row)}
+ const displayRows=frontDoorView==="diagnostics"?[...grouped.entries()].map(([key,members])=>({key,members,row:members[0]})):rows.map(row=>({key:"",members:[row],row}));
+ root.innerHTML=displayRows.length?displayRows.map(({key,members,row})=>{const feedback=row.camera_feedback,status=feedback?(row.camera_interpretation?"Review saved · candidate lesson":"Review saved · interpretation pending"):"Not reviewed";const groupActions=frontDoorView==="diagnostics"?`<div class="front-door-group-review"><small>${members.length} similar capture${members.length===1?"":"s"} · ${esc(key)}</small><label>Correct Layne’s explanation <textarea data-group-explanation="${esc(key)}" maxlength="1200" placeholder="What is causing this pattern?"></textarea></label><button type="button" class="secondary" data-group-note="${esc(key)}">Save explanation</button><button type="button" class="front-door-review-action" data-group-false="${esc(key)}">Mark group as false detections</button><button type="button" class="front-door-review-action" data-front-door-review="${esc(row.id)}">Inspect representative image</button></div>`:"";return `<article class="front-door-diagnostic-group"><div class="front-door-event-row"><button type="button" class="front-door-event-card" data-front-door-event="${esc(row.id)}"><span class="front-door-event-thumb" data-front-door-thumbnail="${esc(row.id)}">${frontDoorThumbnailPlaceholder(row)}</span><span class="front-door-event-copy"><b>${esc(row.short_description||"Front door scene")}</b><small>${esc(row.camera_name||"Front Door Cam")} · ${esc(cameraLocationLabel(row.location))} · ${esc(status)} · ${members.length} similar capture${members.length===1?"":"s"}</small></span><time>${esc(smartTime(row.captured_at))}</time></button><button type="button" class="front-door-review-action" data-front-door-review="${esc(row.id)}">${feedback?"Review":"Add feedback"}</button></div>${groupActions}</article>`}).join(""):'<div class="system-card"><b>'+ (frontDoorView==="trash"?'Recently Deleted is empty.':frontDoorView==="diagnostics"?'No diagnostic captures need review.':'No verified human-presence events in the last 14 days.')+'</b><p>Uncertain captures are held separately for bounded diagnostic review.</p></div>';
  root.querySelectorAll("[data-front-door-event],[data-front-door-review]").forEach(button=>button.onclick=()=>openFrontDoorDetail(button.dataset.frontDoorEvent||button.dataset.frontDoorReview));
- if(status)status.textContent=frontDoorLoadError?"Cloud history unavailable; showing the local camera event stream.":frontDoorView==="trash"?"Trash expires at the earlier of 7 days after deletion or 14 days after capture.":"Newest events first · images retained for 14 days.";
+ root.querySelectorAll("[data-group-false]").forEach(button=>button.onclick=()=>saveFrontDoorGroupFeedback(button.dataset.groupFalse,"no_person_present"));
+ root.querySelectorAll("[data-group-note]").forEach(button=>button.onclick=()=>saveFrontDoorGroupFeedback(button.dataset.groupNote,"uncertain"));
+ renderFrontDoorAdaptations();
+ if(status)status.textContent=frontDoorLoadError?"Cloud history unavailable; showing the local camera event stream.":frontDoorView==="trash"?"Trash expires at the earlier of 7 days after deletion or 14 days after capture.":frontDoorView==="diagnostics"?"Similar uncertain captures are grouped; diagnostic images expire after 14 days.":"Verified human-presence events · images retained for 14 days.";
  if(rows.length){
   try{hydrateFrontDoorThumbnails(rows,thumbnailToken)}
   catch(error){console.warn("camera_frontend_thumbnail_setup_error",{message:error?.message||"unknown"})}
@@ -425,7 +481,7 @@ async function loadFrontDoorEvents({runCleanup=true}={}){
    if(!isOwnerSession(session)){frontDoorEvents=[];frontDoorLoadError="";frontDoorLoaded=true;renderFrontDoorEvents();return false}
    frontDoorLoadError="";
    if(runCleanup)sb.functions.invoke("push-notifications",{body:{action:"cleanup_camera_events"}}).catch(error=>console.warn("camera_event_cleanup_failed",error?.message||"unknown"));
-   const {data,error}=await sb.from("camera_events").select("id,event_key,camera_id,camera_name,location,captured_at,analysis_completed_at,short_description,full_description,summary,snapshot_name,analysis,deleted_at,trash_expires_at").eq("user_id",session.user.id).eq("camera_id","front_door").order("captured_at",{ascending:false}).limit(200);
+   const {data,error}=await sb.from("camera_events").select("id,event_key,camera_id,camera_name,location,captured_at,analysis_completed_at,short_description,full_description,summary,snapshot_name,analysis,publication_status,review_group_key,diagnostic_expires_at,deleted_at,trash_expires_at").eq("user_id",session.user.id).eq("camera_id","front_door").order("captured_at",{ascending:false}).limit(500);
    let cloudRows=Array.isArray(data)?data:[];
    if(error)frontDoorLoadError="Cloud event history could not be reached.";
    try{
@@ -434,7 +490,7 @@ async function loadFrontDoorEvents({runCleanup=true}={}){
     const known=new Set(cloudRows.map(row=>row.event_key));
     cloudRows=[...cloudRows,...localRows.filter(row=>!known.has(row.event_key))];
    }catch(error){if(!cloudRows.length&&!frontDoorLoadError)frontDoorLoadError=`Camera event service unavailable: ${smartErrorMessage(error)}`}
-   frontDoorEvents=await attachFrontDoorFeedbackMetadata(session,cloudRows);frontDoorLoaded=true;renderFrontDoorEvents();
+   frontDoorEvents=await attachFrontDoorFeedbackMetadata(session,cloudRows);frontDoorLoaded=true;await loadFrontDoorAdaptations(session);renderFrontDoorEvents();
    if(frontDoorDeepLinkKey){const match=frontDoorEvents.find(row=>row.event_key===frontDoorDeepLinkKey);frontDoorDeepLinkKey="";if(match)openFrontDoorDetail(match.id)}
    return !error;
   }catch(error){frontDoorEvents=[];frontDoorLoadError=smartErrorMessage(error)||"The camera event service could not be reached.";frontDoorLoaded=true;renderFrontDoorEvents();return false}

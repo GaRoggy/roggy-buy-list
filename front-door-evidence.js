@@ -22,13 +22,28 @@
     });
   }
 
+  function hasSupportedHumanPresence(analysis, snapshotName, capturedAt) {
+    if (!analysis || analysis.human_presence_status !== "supported" || analysis.human_presence_verified !== true) return false;
+    const support = analysis.human_presence_evidence;
+    if (!support || support.supported !== true) return false;
+    if (support.support_mode === "ha_person_sensor_plus_vision_model") {
+      const observed = Date.parse(support.ha_person_sensor_observed_at || ""), captured = Date.parse(capturedAt || "");
+      return support.ha_person_sensor_active === true && analysis.trigger === "person_detected"
+        && analysis.person_detected === true && Number.isFinite(observed) && Number.isFinite(captured)
+        && Math.abs(observed - captured) <= 60000;
+    }
+    return ["ha_person_sensor_plus_local_detector", "local_detector_temporal_plus_scene_change",
+      "local_detector_temporal_outside_reviewed_background"].includes(support.support_mode)
+      && hasVerifiedPerson(analysis, snapshotName, capturedAt);
+  }
+
   function shouldIncludeLocalEvent(eventType, data, snapshotName, capturedAt) {
     if (!/^front_door_[0-9_-]+\.jpg$/.test(String(snapshotName || ""))) return false;
     if (!Number.isFinite(Date.parse(capturedAt || ""))) return false;
     if (!data || data.camera_id !== "front_door") return false;
-    if (eventType === "camera.person_event") return hasVerifiedPerson(data, snapshotName, capturedAt);
+    if (eventType === "camera.person_event") return hasSupportedHumanPresence(data, snapshotName, capturedAt);
     return eventType === "camera.frame_captured" || eventType === "camera.frame_analyzed";
   }
 
-  return { hasVerifiedPerson, shouldIncludeLocalEvent };
+  return { hasVerifiedPerson, hasSupportedHumanPresence, shouldIncludeLocalEvent };
 });
