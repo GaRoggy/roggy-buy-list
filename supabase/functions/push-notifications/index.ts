@@ -497,6 +497,8 @@ async function saveCameraEvent(user: User, value: unknown, sendNotification: boo
     revision: 1,
     model_name: textField(evidence.detector_id, 'detector_id', 128) || modelName,
     model_version: textField(evidence.detector_version, 'detector_version', 128) || 'unknown',
+    short_description: null,
+    full_description: null,
     result: {
       person_detected: typeof analysis.person_detected === 'boolean' ? analysis.person_detected : null,
       person_verified: analysis.person_verified === true,
