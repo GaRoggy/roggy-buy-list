@@ -1,5 +1,10 @@
 export type CameraJson = Record<string, unknown>;
 
+export function cameraGroupSceneSignature(groupKey: string): string | null {
+  const match = /^front_door:scene:([0-9a-f]{16})$/i.exec(groupKey);
+  return match ? match[1].toLowerCase() : null;
+}
+
 export function eligibleCameraGroupMembers(images: CameraJson[], events: CameraJson[]) {
   const eventById = new Map(events
     .filter((row) => typeof row.id === 'string')

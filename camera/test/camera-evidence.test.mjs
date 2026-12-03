@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { eligibleCameraGroupMembers, hasVerifiedCameraPerson, hasSupportedCameraHumanPresence } from '../../supabase/functions/push-notifications/camera-evidence.ts';
+import { cameraGroupSceneSignature, eligibleCameraGroupMembers, hasVerifiedCameraPerson, hasSupportedCameraHumanPresence } from '../../supabase/functions/push-notifications/camera-evidence.ts';
 
 const source = await readFile(new URL('../../front-door-evidence.js', import.meta.url), 'utf8');
 const context = { module: { exports: {} }, Date, Number, Array };
@@ -75,6 +75,13 @@ test('grouped false feedback excludes verified human events and their whole visi
   assert.deepEqual(members.activityEventIds, ['visit-false']);
   assert.deepEqual(members.cameraEventRecordIds, ['event-diagnostic']);
   assert.deepEqual(members.events.map((row) => row.id), ['event-diagnostic']);
+});
+
+test('visual review groups resolve by scene fingerprint across classifier labels', () => {
+  assert.equal(cameraGroupSceneSignature('front_door:scene:0e06060707070707'), '0e06060707070707');
+  assert.equal(cameraGroupSceneSignature('front_door:scene:0E06060707070707'), '0e06060707070707');
+  assert.equal(cameraGroupSceneSignature('front_door:vision_candidate:0e06'), null);
+  assert.equal(cameraGroupSceneSignature('front_door:scene:not-a-fingerprint'), null);
 });
 
 test('rejects motion-only, manual, and analysis-error events', () => {

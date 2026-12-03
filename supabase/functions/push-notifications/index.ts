@@ -1,5 +1,5 @@
 import webpush from 'npm:web-push@3.6.7';
-import { eligibleCameraGroupMembers, hasSupportedCameraHumanPresence } from './camera-evidence.ts';
+import { cameraGroupSceneSignature, eligibleCameraGroupMembers, hasSupportedCameraHumanPresence } from './camera-evidence.ts';
 
 type Json = Record<string, unknown>;
 type User = { id: string };
@@ -737,9 +737,13 @@ async function saveCameraFeedbackGroup(user: User, value: unknown): Promise<Json
   const requestId = input.request_id === undefined ? crypto.randomUUID() : uuidField(input.request_id, 'request_id');
   const label = enumField(input.label, 'label', ['no_person_present', 'uncertain'] as const)!;
   const explanation = textField(input.explanation, 'explanation', 1200);
+  const sceneSignature = cameraGroupSceneSignature(groupKey);
   const adaptationRuleKey = groupKey.startsWith('front_door:environment:')
     ? groupKey.slice('front_door:environment:'.length) : groupKey;
-  const groupEventRows = await db(`camera_events?select=id,event_key,snapshot_name,analysis,review_group_key,publication_status&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door&review_group_key=eq.${encodeURIComponent(groupKey)}&order=captured_at.desc&limit=1000`);
+  const groupFilter = sceneSignature
+    ? `&${encodeURIComponent('analysis->>scene_signature')}=eq.${sceneSignature}`
+    : `&review_group_key=eq.${encodeURIComponent(groupKey)}`;
+  const groupEventRows = await db(`camera_events?select=id,event_key,snapshot_name,analysis,review_group_key,publication_status&user_id=eq.${encodeURIComponent(user.id)}&camera_id=eq.front_door${groupFilter}&order=captured_at.desc&limit=1000`);
   const allEvents = Array.isArray(groupEventRows) ? groupEventRows.filter((row) => row && typeof row.id === 'string') as Json[] : [];
   if (allEvents.length >= 1000) throw new PushError('CAMERA_GROUP_TOO_LARGE', 413, { retryable: false });
   const recordIds = [...new Set(allEvents.map((row) => String(row.id)))];
