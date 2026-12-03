@@ -2009,7 +2009,9 @@ html{background:#140a29!important}
 .front-door-adaptation-review{display:grid;gap:.8rem;margin:1rem 0;padding:1rem;border:1px solid var(--line,#d6dbe3);border-radius:18px;background:var(--surface,#fff)}
 .front-door-adaptation-head{display:flex;justify-content:space-between;gap:1rem;align-items:start}
 .front-door-adaptation-head h3{margin:.2rem 0}.front-door-adaptation-head p{max-width:34rem;margin:.2rem 0;color:var(--muted,#637083);font-size:.9rem}
-.front-door-adaptation-card{display:grid;gap:.55rem;padding:.8rem;border-radius:12px;background:var(--surface-soft,#f4f6f9)}
+.front-door-adaptation-card{display:grid;gap:.55rem;padding:.8rem;border:1px solid var(--line,#d6dbe3);border-radius:12px;background:var(--surface-soft,#f4f6f9);color:var(--ink,#24143d)}
 .front-door-adaptation-card>div:first-child{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
-.front-door-adaptation-card>div:last-child{display:flex;gap:.55rem;flex-wrap:wrap}.front-door-adaptation-card p{margin:0}
+.front-door-adaptation-card>div:last-child{display:flex;gap:.55rem;flex-wrap:wrap}.front-door-adaptation-card p{margin:0;line-height:1.5}.front-door-adaptation-card small{font-size:.875rem;line-height:1.45}
+html[data-mode="dark"] .front-door-adaptation-card{background:color-mix(in srgb,var(--surface) 88%,var(--accent) 12%);color:var(--ink);border-color:var(--line)}
+html[data-mode="dark"] .front-door-adaptation-card small{color:#cbc7d1}
 @media(max-width:650px){.front-door-adaptation-head{display:grid}.front-door-group-review .front-door-review-action,.front-door-adaptation-card button{width:100%}}

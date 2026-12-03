@@ -424,14 +424,27 @@ function renderFrontDoorAdaptations(){
  const root=$("frontDoorAdaptationReview");if(!root)return;
  const pending=frontDoorAdaptations.filter(item=>["proposed","approved","deployed"].includes(item.lifecycle_status));
  root.replaceChildren();
- const head=document.createElement("div");head.className="front-door-adaptation-head";head.innerHTML='<div><span class="eyebrow">CAMERA LEARNING</span><h3>Persistent pattern adaptations</h3></div><p>Rules stay camera-specific and keep a revision history. Layne validates approved rules against retained human clips before activation.</p>';root.append(head);
+ const head=document.createElement("div");head.className="front-door-adaptation-head";head.innerHTML='<div><span class="eyebrow">CAMERA LEARNING</span><h3>How Layne learns porch patterns</h3></div><p>These rules recognize repeated porch backgrounds. Layne checks saved images of people before a rule can become active.</p>';root.append(head);
  if(!pending.length){const empty=document.createElement("p");empty.className="quiet-state";empty.textContent="No camera-specific adaptation is waiting for review.";root.append(empty);return}
  for(const item of pending){const evidence=item.evidence||{},validation=evidence.positive_validation||{},card=document.createElement("article");card.className="front-door-adaptation-card";
-  const title=document.createElement("div"),key=document.createElement("b"),state=document.createElement("span");key.textContent=item.rule_key;state.textContent=`${item.lifecycle_status} · revision ${Number(item.revision)||1}`;title.append(key,state);
-  const explanation=document.createElement("p");explanation.textContent=item.explanation||"No explanation supplied.";
-  const details=document.createElement("small");details.textContent=`${Number(evidence.false_feedback_member_count||evidence.retained_false_candidate_count||0)} false-pattern examples · positive clip validation ${validation.status||"documented"}`;
+  const title=document.createElement("div"),key=document.createElement("b"),state=document.createElement("span");
+  const isPorchReflection=/reflective_porch|empty_porch/i.test(String(item.rule_key||""));
+  key.textContent=isPorchReflection?"Porch reflection pattern":"Front-door background pattern";
+  const statusLabel={proposed:"Review needed",approved:"Safety check in progress",deployed:"Active"}[item.lifecycle_status]||"Review needed";
+  state.textContent=`${statusLabel} · version ${Number(item.revision)||1}`;title.append(key,state);
+  const explanation=document.createElement("p");
+  explanation.textContent=isPorchReflection
+   ?"Recognizes the reviewed empty-porch reflection pattern. Human detection stays enabled, and saved images of people are checked before this rule is used."
+   :item.explanation||"This rule describes a repeated background pattern from the front-door camera.";
+  const details=document.createElement("small"),patternCount=Number(evidence.false_feedback_member_count||evidence.retained_false_candidate_count||0);
+  const sampleCount=Number(validation.sample_count||0),suppressedCount=Number(validation.false_suppressions||0);
+  const evidenceParts=[];
+  if(patternCount)evidenceParts.push(`Similar images reviewed: ${patternCount}`);
+  if(validation.status==="passed"&&sampleCount)evidenceParts.push(`Safety check passed: ${suppressedCount} of ${sampleCount} saved person images hidden`);
+  else if(validation.status==="pending"||item.lifecycle_status==="proposed"||item.lifecycle_status==="approved")evidenceParts.push("Safety check required before activation");
+  details.textContent=evidenceParts.join(" · ")||"No person images have been hidden by this rule.";
   const actions=document.createElement("div"),makeButton=(action,label,style="secondary")=>{const button=document.createElement("button");button.type="button";button.className=style;button.dataset.adaptationAction=action;button.dataset.adaptationKey=item.rule_key;button.textContent=label;button.onclick=()=>reviewFrontDoorAdaptation(item.rule_key,action);return button};
-  if(item.lifecycle_status==="proposed"){actions.append(makeButton("approve","Approve for local validation"),makeButton("reject","Reject","front-door-review-action"))}else actions.append(makeButton("rollback","Roll back"));
+  if(item.lifecycle_status==="proposed"){actions.append(makeButton("approve","Approve safety check"),makeButton("reject","Dismiss suggestion","front-door-review-action"))}else actions.append(makeButton("rollback","Turn off rule"));
   card.append(title,explanation,details,actions);root.append(card);
  }
 }
@@ -439,7 +452,7 @@ async function reviewFrontDoorAdaptation(ruleKey,action){
  const response=await sb.functions.invoke("push-notifications",{body:{action:"camera_adaptation_review",adaptation:{rule_key:ruleKey,action,request_id:crypto.randomUUID()}}});
  if(response.error||!response.data?.ok){$("frontDoorEventStatus").textContent="Could not save this adaptation review.";return}
  frontDoorAdaptationsLoadedAt=0;const {data:{session}}=await sb.auth.getSession();if(session)await loadFrontDoorAdaptations(session);renderFrontDoorAdaptations();
- $("frontDoorEventStatus").textContent=action==="approve"?"Approval saved. Layne will validate the rule against retained human clips before activating it.":action==="reject"?"Adaptation rejected; its history is retained.":"Adaptation rolled back; its history is retained.";
+ $("frontDoorEventStatus").textContent=action==="approve"?"Saved. Layne will check this rule against saved images of people before using it.":action==="reject"?"Suggestion dismissed; its history is retained.":"Rule turned off; its history is retained.";
 }
 async function saveFrontDoorGroupFeedback(groupKey,label){
  const note=document.querySelector(`[data-group-explanation="${CSS.escape(groupKey)}"]`)?.value?.trim()||"";
