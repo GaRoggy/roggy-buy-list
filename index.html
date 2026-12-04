@@ -21,11 +21,16 @@
 <link rel="stylesheet" href="voice-history.css?v=2">
   <link rel="stylesheet" href="questions-shelf.css?v=4">
 <link rel="apple-touch-icon" href="icon.svg?v=2">
+<style>
+#shelvesMenuButton:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+#closeShelvesButton { border: 0; }
+#closeShelvesButton:focus-visible { outline: 2px solid var(--ink, #111827); outline-offset: 2px; }
+</style>
 </head>
 <body>
 <div class="mountain-scene" aria-hidden="true"><img class="mountain-panorama" src="assets/mountain-panorama.jpg" alt="" draggable="false"></div>
 <header>
-  <label class="header-menu" for="moreToggle" aria-label="Open menu">☰</label>
+  <button type="button" class="header-menu" id="shelvesMenuButton" aria-label="Shelves" aria-controls="shelvesDrawer" aria-expanded="false">☰</button>
   <div class="header-title"><h1 id="pageTitle">Buy List</h1><p id="pageSubtitle">Needs first. Luxuries later.</p></div>
   <div class="header-actions"><button id="authBtn" class="auth-btn">Sign in</button><button id="backupBtn" class="icon-btn" aria-label="Backup">⇩</button></div>
 </header>
@@ -34,12 +39,12 @@
 
 <input id="moreToggle" class="drawer-toggle" type="checkbox" hidden>
 <label class="drawer-backdrop" for="moreToggle" aria-label="Close menu"></label>
-<aside class="side-drawer" aria-label="Shelves navigation">
+<aside class="side-drawer" id="shelvesDrawer" aria-label="Shelves navigation" inert>
   <div class="drawer-head">
     <div class="drawer-head-copy"><b>Shelves</b><span>Jump anywhere in Roggy.</span></div>
     <div class="drawer-head-actions">
       <button id="drawerCollapseAll" class="drawer-collapse-all" type="button" hidden>Collapse</button>
-      <label for="moreToggle" class="drawer-close" aria-label="Close shelves" tabindex="0">✕</label>
+      <button type="button" class="drawer-close" id="closeShelvesButton" aria-label="Close shelves">✕</button>
     </div>
   </div>
 
@@ -679,4 +684,37 @@
 <script type="module" src="voice-history.js?v=3"></script>
 <script type="module" src="questions-shelf.js?v=5"></script>
 <script src="polish.js?v=109"></script>
+<script>
+(() => {
+  const toggle = document.getElementById("moreToggle");
+  const trigger = document.getElementById("shelvesMenuButton");
+  const drawer = document.getElementById("shelvesDrawer");
+  const close = document.getElementById("closeShelvesButton");
+  const sync = (restoreFocus = false) => {
+    const open = toggle.checked;
+    trigger.setAttribute("aria-expanded", String(open));
+    if (!open && restoreFocus) trigger.focus({preventScroll:true});
+    drawer.inert = !open;
+    if (open) requestAnimationFrame(() => {
+      if (toggle.checked) close.focus({preventScroll:true});
+    });
+  };
+  trigger.addEventListener("click", () => toggle.click());
+  close.addEventListener("click", () => { if (toggle.checked) toggle.click(); });
+  toggle.addEventListener("change", () => sync(!toggle.checked));
+  window.addEventListener("roggy-page", () => sync(drawer.contains(document.activeElement)));
+  document.getElementById("settingsShelfBtn").addEventListener("click", () => {
+    if (!toggle.checked) {
+      document.querySelector(".settings-shelf .drawer-close")?.focus({preventScroll:true});
+      sync();
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && toggle.checked && !document.querySelector("dialog[open]")) {
+      toggle.click();
+    }
+  }, true);
+  sync();
+})();
+</script>
 </body></html>
