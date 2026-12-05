@@ -6,6 +6,10 @@ let refreshTimer = null;
 let questionsLoading = false;
 let confirmationsLoading = false;
 let questionGeneration = 0;
+let questionAuthEpoch = 0;
+const isCurrentQuestionView = view => active && authorized && view.epoch === questionAuthEpoch &&
+  view.generation === questionGeneration && view.category === tab;
+
 let confirmationGeneration = 0;
 let counts = {general: 0, technical: 0, vocal: 0, confirmations: 0};
 
@@ -25,25 +29,53 @@ function time(value) {
   return Number.isNaN(date.getTime()) ? 'Time unavailable' :
     new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'}).format(date);
 }
-async function request(path, options = {}) {
-  const result = await window.roggyGetSession?.();
+function questionShelfRequestError(status) {
+  let message;
+  switch (status) {
+    case 401: case 403:
+      message = 'Sign in with the owner account to review Layne’s private questions.'; break;
+    case 409: case 412:
+      message = 'This question or answer changed. Refresh before trying again.'; break;
+    case 404: case 410:
+      message = 'This question or review action is no longer available. Refresh the shelf.'; break;
+    case 400: case 422:
+      message = 'Layne could not accept this request. Check your answer and try again.'; break;
+    case 429:
+      message = 'Layne is busy. Wait a moment before trying again.'; break;
+    case 503: case 504:
+      message = 'Layne’s question service is unavailable right now. Try again when it is back online.'; break;
+    default:
+      message = 'Layne could not complete this request. Refresh the shelf and try again.';
+  }
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+async function request(path, options = {}, view = null) {
+  let result;
+  try { result = await window.roggyGetSession?.(); }
+  catch { throw questionShelfRequestError(503); }
   const session = result?.data?.session;
   if (!session?.access_token || session.user?.id !== window.ROGGY_OWNER_USER_ID) {
-    throw new Error('Sign in with the owner account to review Layne’s private questions.');
+    throw questionShelfRequestError(401);
   }
-  const response = await fetch(`${bridge()}/voice-interactions${path}`, {
-    ...options,
-    headers: {Authorization: `Bearer ${session.access_token}`,
-      ...(options.body ? {'Content-Type': 'application/json'} : {}), ...(options.headers || {})},
-    cache: 'no-store', redirect: 'error',
-  });
-  if (!response.ok) {
-    let message = 'The private Layne questions service could not complete the request.';
-    try { const body = await response.json(); message = String(body?.error?.message || body?.detail || message).slice(0, 220); } catch {}
-    throw new Error(message);
-  }
+  if (view && !isCurrentQuestionView(view)) throw questionShelfRequestError(409);
+  const url = `${bridge()}/voice-interactions${path}`;
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers: {Authorization: `Bearer ${session.access_token}`,
+        ...(options.body ? {'Content-Type': 'application/json'} : {}), ...(options.headers || {})},
+      cache: 'no-store', redirect: 'error',
+    });
+  } catch { throw questionShelfRequestError(503); }
+  if (!response || !response.ok) throw questionShelfRequestError(response?.status);
   if (response.status === 204) return null;
-  return response.json();
+  let payload;
+  try { payload = await response.json(); }
+  catch { throw questionShelfRequestError(502); }
+  return payload;
 }
 function updateCounts(next = {}) {
   for (const key of ['general', 'technical', 'vocal', 'confirmations']) {
@@ -80,7 +112,20 @@ function setTab(next) {
   if (!active || !authorized) return;
   if (tab === 'confirmations') loadConfirmations(); else loadQuestions(tab);
 }
+const ownerQuestionActionView = () => ({epoch: questionAuthEpoch, generation: questionGeneration, category: tab});
+async function maySettleOwnerQuestionAction(view) {
+  if (!isCurrentQuestionView(view)) return false;
+  let session;
+  try { session = (await window.roggyGetSession?.())?.data?.session; } catch { return false; }
+  if (!isCurrentQuestionView(view)) return false;
+  if (!session?.access_token || session.user?.id !== window.ROGGY_OWNER_USER_ID) {
+    setAuthorized(false);
+    return false;
+  }
+  return true;
+}
 function questionForm(item, {editing = false} = {}) {
+  const view = ownerQuestionActionView();
   const form = document.createElement('form');
   form.className = editing ? 'question-edit-form' : 'question-answer-form';
   const label = node('label', editing ? 'Edit your answer' : 'Your answer');
@@ -100,20 +145,25 @@ function questionForm(item, {editing = false} = {}) {
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const answer = input.value.trim();
-    if (!answer) return;
+    if (!answer || !isCurrentQuestionView(view)) return;
     submit.disabled = true;
     try {
       await request(`/questions/${encodeURIComponent(item.id)}/answer`, {
         method: editing ? 'PUT' : 'POST', body: JSON.stringify({answer}),
-      });
+      }, view);
+      if (!await maySettleOwnerQuestionAction(view)) return;
       setStatus('questionsShelfStatus', editing ? 'Answer updated. Layne will re-evaluate it in the background.' :
         'Answer saved for background learning. No conversation or action was started.', 'ready');
       await loadQuestions(tab);
-    } catch (error) { setStatus('questionsShelfStatus', error.message, 'error'); submit.disabled = false; }
+    } catch (error) {
+      if (!await maySettleOwnerQuestionAction(view)) return;
+      setStatus('questionsShelfStatus', error.message, 'error'); submit.disabled = false;
+    }
   });
   return form;
 }
 function renderPendingQuestion(item) {
+  const actionView = ownerQuestionActionView();
   const card = node('article', null, 'question-card');
   const questionKind = item.category === 'technical' ? 'Technical learning' :
     item.category === 'vocal' ? 'Vocal learning' : 'General curiosity';
@@ -158,24 +208,39 @@ function renderPendingQuestion(item) {
   const actions = node('div', null, 'question-card-actions');
   const dismiss = node('button', 'Dismiss', 'secondary'); dismiss.type = 'button';
   dismiss.addEventListener('click', async () => {
+    if (!isCurrentQuestionView(actionView)) return;
     dismiss.disabled = true;
     try {
-      await request(`/questions/${encodeURIComponent(item.id)}/dismiss`, {method: 'POST'});
+      await request(`/questions/${encodeURIComponent(item.id)}/dismiss`, {method: 'POST'}, actionView);
+      if (!await maySettleOwnerQuestionAction(actionView)) return;
       setStatus('questionsShelfStatus', 'Question dismissed. Layne will respect the cooldown.', 'ready');
       await loadQuestions(tab);
-    } catch (error) { setStatus('questionsShelfStatus', error.message, 'error'); dismiss.disabled = false; }
+    } catch (error) {
+      if (!await maySettleOwnerQuestionAction(actionView)) return;
+      setStatus('questionsShelfStatus', error.message, 'error'); dismiss.disabled = false;
+    }
   });
   actions.append(dismiss); card.append(actions); return card;
 }
+function questionHistoryLearningStatus(item) {
+  if (item?.status === 'dismissed') return 'Dismissed';
+  if (item?.status === 'answer_deleted') return 'Answer removed';
+  if (item?.status !== 'answered') return 'Learning status unavailable';
+  switch (item.learning_status) {
+    case 'learned': return 'Answer analyzed; attributed knowledge was recorded';
+    case 'candidate': return 'Answer analyzed; uncertain items remain candidates';
+    case 'uncertain': return 'Answer saved; no verified learning result';
+    case 'failed': return 'Answer saved; learning analysis did not finish';
+    case 'pending': return 'Answer saved; learning analysis pending';
+    default: return 'Answer saved; learning status unavailable';
+  }
+}
 function renderQuestionHistory(item) {
+  const actionView = ownerQuestionActionView();
   const card = node('article', null, 'question-history-item');
   card.append(node('h4', item.question));
   if (item.excerpt) card.append(node('blockquote', `“${item.excerpt}”`));
-  const statusLabel = item.status === 'dismissed' ? 'Dismissed' : item.status === 'answer_deleted' ? 'Answer removed' :
-    item.learning_status === 'learned' ? 'Answer analyzed; attributed knowledge saved' :
-    item.learning_status === 'candidate' ? 'Answer analyzed; uncertain items remain candidates' :
-    item.learning_status === 'failed' ? 'Answer saved; learning analysis needs retry' :
-    'Answer saved; learning analysis pending';
+  const statusLabel = questionHistoryLearningStatus(item);
   card.append(node('p', `${statusLabel} · updated ${time(item.updated_at)}`, 'question-history-meta'));
   if (item.answer) {
     card.append(node('p', item.answer, 'question-history-answer'));
@@ -235,12 +300,17 @@ function renderQuestionHistory(item) {
     edit.addEventListener('click', () => { if (!card.querySelector('.question-edit-form')) card.append(questionForm(item, {editing: true})); });
     const remove = node('button', 'Delete answer', 'secondary'); remove.type = 'button';
     remove.addEventListener('click', async () => {
+      if (!isCurrentQuestionView(actionView)) return;
       remove.disabled = true;
       try {
-        await request(`/questions/${encodeURIComponent(item.id)}/answer`, {method: 'DELETE'});
+        await request(`/questions/${encodeURIComponent(item.id)}/answer`, {method: 'DELETE'}, actionView);
+        if (!await maySettleOwnerQuestionAction(actionView)) return;
         setStatus('questionsShelfStatus', 'Answer removed and its dependent learning evidence withdrawn.', 'ready');
         await loadQuestions(tab);
-      } catch (error) { setStatus('questionsShelfStatus', error.message, 'error'); remove.disabled = false; }
+      } catch (error) {
+        if (!await maySettleOwnerQuestionAction(actionView)) return;
+        setStatus('questionsShelfStatus', error.message, 'error'); remove.disabled = false;
+      }
     });
     actions.append(edit, remove); card.append(actions);
   }
@@ -250,6 +320,7 @@ async function loadQuestions(category = tab) {
   if (!active || !authorized || category === 'confirmations' || questionsLoading) return;
   questionsLoading = true;
   const generation = ++questionGeneration;
+  const view = {epoch: questionAuthEpoch, generation, category};
   setStatus('questionsShelfStatus', 'Loading questions…', 'loading');
   const query = `status=pending&category=${encodeURIComponent(category)}&limit=50`;
   const historyQuery = `status=history&category=${encodeURIComponent(category)}&limit=100`;
@@ -261,6 +332,7 @@ async function loadQuestions(category = tab) {
     if (active && authorized && tab === category) void loadQuestions(category);
     return;
   }
+  if (!await maySettleOwnerQuestionAction(view)) return;
   if (pendingResult.status === 'rejected' || historyResult.status === 'rejected') {
     const error = pendingResult.status === 'rejected' ? pendingResult.reason : historyResult.reason;
     setStatus('questionsShelfStatus', error?.message || 'Layne’s question service is unavailable.', 'error');
@@ -350,6 +422,7 @@ async function loadConfirmations() {
 }
 function load() { if (tab === 'confirmations') return loadConfirmations(); return loadQuestions(tab); }
 function setAuthorized(value) {
+  if (!value || authorized !== !!value) { questionAuthEpoch++; questionGeneration++; confirmationGeneration++; }
   authorized = !!value;
   if (!authorized) {
     $('questionsPendingList')?.replaceChildren(); $('questionsHistoryList')?.replaceChildren();
@@ -380,6 +453,8 @@ window.addEventListener('layne-question-tab', event => {
 });
 document.addEventListener('visibilitychange', () => { if (active && !document.hidden) load(); });
 if (!$('questionsPage')?.hidden) start();
+const initialQuestionAuthEpoch = questionAuthEpoch;
 if (window.roggyGetSession) window.roggyGetSession()
-  .then(result => setAuthorized(result?.data?.session?.user?.id === window.ROGGY_OWNER_USER_ID))
-  .catch(() => setAuthorized(false));
+  .then(result => { if (initialQuestionAuthEpoch === questionAuthEpoch)
+    setAuthorized(result?.data?.session?.user?.id === window.ROGGY_OWNER_USER_ID); })
+  .catch(() => { if (initialQuestionAuthEpoch === questionAuthEpoch) setAuthorized(false); });
