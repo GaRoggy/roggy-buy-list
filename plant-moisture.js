@@ -1,6 +1,9 @@
-import { moistureView, WINDOW_MS } from './plant-moisture-model.mjs';
+import { environmentView, moistureView, WINDOW_MS } from './plant-moisture-model.mjs';
 
 const roots = () => ['homeLiveMoisture','plantsLiveMoisture','devicesLiveMoisture'].map(id=>document.getElementById(id)).filter(Boolean);
+const environmentRoots = () => ['homeEnvironmentReadings','devicesEnvironmentReadings'].map(id=>document.getElementById(id)).filter(Boolean);
+const visibleRoots = () => [...roots(),...environmentRoots()];
+const temperatureNumber = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const tinyTime = new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const pct = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const fmtPercent = value => pct.format(value) + '%';
@@ -43,8 +46,36 @@ export function cardMarkup(view, index=0) {
   return '<article class="plant-moisture-card" data-series="'+index%3+'"><header class="plant-moisture-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+'</span><h3>'+esc(view.name)+'</h3><p>'+esc(battery)+typeNote+batteryTime+'</p>'+rating+'</div><div class="plant-moisture-latest">'+current+'</div></header><figure><figcaption>Soil moisture · last 4 days <small>10-minute intervals</small></figcaption>'+graphMarkup(view)+'<p class="plant-moisture-key-row">'+hint+'</p>'+basis+(empty?'<p class="plant-moisture-note">'+esc(empty)+'</p>':'')+movedNote+'</figure></article>';
 }
 
+const environmentDate = at => '<time datetime="'+new Date(at).toISOString()+'">'+esc(tinyTime.format(at))+'</time>';
+const climateLabel = data => temperatureNumber.format(data.value)+(data.unit==='%'?'% RH':' '+data.unit);
+
+export function climateHomeMarkup(view, waiting=false){
+  if(!view?.temperature&&!view?.humidity) return '<span class="home-environment-muted">'+(waiting?'Loading indoor readings…':'Indoor readings unavailable')+'</span>';
+  const items = [['Temperature',view.temperature],['Humidity',view.humidity]].filter(([,value])=>value);
+  const readings = items.map(([type,data])=>'<span title="'+esc(type+(data.stale?' · last known, ':' · reported ')+tinyTime.format(data.at))+'">'+esc(climateLabel(data))+'</span>').join('<span aria-hidden="true">·</span>');
+  return '<span class="home-environment-muted">'+(items.some(([,data])=>data.stale)?'Last known indoor':'Indoor')+'</span>'+readings;
+}
+
+export function climateDevicesMarkup(view, waiting=false){
+  const temperature = view?.temperature, humidity = view?.humidity, battery = view?.battery;
+  const metrics = [['Temperature',temperature],['Humidity',humidity],['Battery',battery]];
+  const facts = metrics.map(([name,data])=>'<div><dt>'+name+'</dt><dd>'+(data?esc(name==='Battery'?fmtPercent(data.value):climateLabel(data)):'Unavailable')+'</dd>'+(data?'<dd class="device-environment-time">'+(data.stale?'Last known · ':'Reported ')+environmentDate(data.at)+'</dd>':'')+'</div>').join('');
+  return '<article class="device-environment-card"><header><div><span class="eyebrow">'+(view?.room?esc(roomLabel(view.room)):'ENVIRONMENT')+'</span><h3>'+esc(view?.name||'Temperature & humidity')+'</h3></div></header><dl>'+facts+'</dl>'+(!temperature&&!humidity?'<p class="device-environment-note">'+(waiting?'Checking the sensor…':'No current indoor measurements were reported.')+'</p>':'')+'</article>';
+}
+
+function renderEnvironment(owner){
+  const view = owner ? environmentView(cache?.environment) : null;
+  const waiting = cache===null;
+  for(const root of environmentRoots()){
+    root.hidden = !owner;
+    if(!owner){root.replaceChildren();continue;}
+    root.innerHTML = root.id==='homeEnvironmentReadings' ? climateHomeMarkup(view,waiting) : climateDevicesMarkup(view,waiting);
+  }
+}
+
 function render() {
   const visible = isOwner(), views = visible ? viewsOf() : [];
+  renderEnvironment(visible);
   for(const root of roots()){
     root.hidden = !visible;
     if(!visible){root.replaceChildren();continue;}
@@ -54,13 +85,13 @@ function render() {
 }
 
 async function refresh() {
-  if(!isOwner()||!roots().some(root=>!root.closest('section[hidden]'))) return;
+  if(!isOwner()||!visibleRoots().some(root=>!root.closest('section[hidden]'))) return;
   if(inFlight) return inFlight;
   const thisGen=generation, transport=getTransport();
   const work=(async()=>{
     try{
       const result=await transport.fetch('/api/plants/moisture',{timeoutMs:8500});
-      if(thisGen===generation&&isOwner()) cache = result?.success===true&&Array.isArray(result.sensors)?{sensors:result.sensors.slice(0,32)}:{failed:true};
+      if(thisGen===generation&&isOwner()) cache = result?.success===true&&Array.isArray(result.sensors)?{sensors:result.sensors.slice(0,32),environment:result.environment??null}:{failed:true};
     }catch{
       if(thisGen===generation&&isOwner()) cache={failed:true};
     }finally{
@@ -73,7 +104,7 @@ async function refresh() {
 
 function applyView(){
   render();
-  if(isOwner()&&roots().some(isVisible)){
+  if(isOwner()&&visibleRoots().some(isVisible)){
     refresh();
     if(interval===null)interval=setInterval(()=>{if(!document.hidden)refresh();},5*60*1000);
   }else if(interval!==null){clearInterval(interval);interval=null;}

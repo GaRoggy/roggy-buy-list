@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {moistureView, WINDOW_MS, SAMPLE_MS} from '../../plant-moisture-model.mjs';
-import {graphMarkup,cardMarkup} from '../../plant-moisture.js';
+import {environmentView, moistureView, WINDOW_MS, SAMPLE_MS} from '../../plant-moisture-model.mjs';
+import {graphMarkup,cardMarkup,climateHomeMarkup,climateDevicesMarkup} from '../../plant-moisture.js';
 
 const now=Date.parse('2026-12-05T04:00:00Z'), at=h=>new Date(now+h*3600000).toISOString();
 const fixture={id:'test_shared_pot',name:'Shared test pot',room:'living_room',placementAt:at(-18),wateringThreshold:30,
@@ -101,11 +101,15 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<div id="homeTranscriptHost"[^>]*>.*<section id="homeLiveMoisture"[^>]*hidden><\/section>\s*<\/main>/s);
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=1"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=2"/g).length,1);
   assert.match(css,/--moisture-threshold:#b22130/);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--moisture-threshold\)/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
   assert.doesNotMatch(html,/test_shared_pot/);
+  assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
+  assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
+  assert.match(sw,/"plant-moisture.js\?v=2"/);
+  assert.match(sw,/"plant-moisture.css\?v=2"/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -116,8 +120,9 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
       closest(selector){return !this.active || (selector==='section[hidden]'&&this.hidden) ? {}:null;}};
   }
   const plants=node(false), devices=node(false), home=Object.assign(node(true),{id:'homeLiveMoisture'});
+  const homeClimate=Object.assign(node(true),{id:'homeEnvironmentReadings'}), devicesClimate=Object.assign(node(false),{id:'devicesEnvironmentReadings'});
   globalThis.window={addEventListener:(event,fn)=>listeners.set(event,fn),roggyLights:{allowed:()=>signedIn,fetch:(path,options)=>new Promise(resolve=>requests.push({path,options,resolve}))}};
-  globalThis.document={hidden:false,getElementById:id=>id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:id==='homeLiveMoisture'?home:null,addEventListener:()=>{}};
+  globalThis.document={hidden:false,getElementById:id=>id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:id==='homeLiveMoisture'?home:id==='homeEnvironmentReadings'?homeClimate:id==='devicesEnvironmentReadings'?devicesClimate:null,addEventListener:()=>{}};
   const drain=()=>new Promise(resolve=>setImmediate(resolve));
   try{
     await import('../../plant-moisture.js?mount=synthetic');
@@ -128,12 +133,18 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     const liveNow=Date.now();
     const soloPothos={...fixture,id:'solo_pothos',name:'Solo Pothos test pot',speciesIds:['pothos'],placementAt:new Date(liveNow-9000).toISOString(),samples:[],current:{at:new Date(liveNow-1000).toISOString(),moisture:43},battery:null};
     const otherSensor={...fixture,id:'other_pot',name:'Separate test pot',speciesIds:['begonia-maculata'],placementAt:new Date(liveNow-9000).toISOString(),samples:[],current:null,battery:null};
-    requests[0].resolve({success:true,sensors:[{...fixture,placementAt:new Date(liveNow-9000).toISOString(),current:{at:new Date(liveNow-1000).toISOString(),moisture:63},battery:{at:new Date(liveNow-1000).toISOString(),percent:98},speciesIds:['pothos','flame-violet']},otherSensor,soloPothos]});
+    requests[0].resolve({success:true,environment:{name:'Test indoor climate',temperature:{value:21,unit:'°C',at:new Date(liveNow-1000).toISOString()},humidity:{value:48,unit:'%',at:new Date(liveNow-1000).toISOString()},battery:{percent:73,at:new Date(liveNow-1000).toISOString()}},sensors:[{...fixture,placementAt:new Date(liveNow-9000).toISOString(),current:{at:new Date(liveNow-1000).toISOString(),moisture:63},battery:{at:new Date(liveNow-1000).toISOString(),percent:98},speciesIds:['pothos','flame-violet']},otherSensor,soloPothos]});
     await drain();
     assert.equal(plants.innerHTML,devices.innerHTML);
     assert.match(home.innerHTML,/id="homeLiveMoistureTitle">Soil moisture/);
     assert.ok(home.innerHTML.endsWith(plants.innerHTML));
     assert.match(plants.innerHTML,/Battery: 98%/);
+    assert.match(homeClimate.innerHTML,/69.8 °F/);
+    assert.match(homeClimate.innerHTML,/48% RH/);
+    assert.doesNotMatch(homeClimate.innerHTML,/Test indoor climate|Battery/);
+    assert.match(devicesClimate.innerHTML,/Test indoor climate/);
+    assert.match(devicesClimate.innerHTML,/73%/);
+    assert.match(devicesClimate.innerHTML,/<time datetime=/);
     assert.match(plants.innerHTML,/63%/);
     assert.match(plants.innerHTML,/Separate test pot/);
     assert.match(plants.innerHTML,/No in-soil reading yet/);
@@ -150,6 +161,9 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     assert.equal(plants.innerHTML,'');
     assert.equal(devices.innerHTML,'');
     assert.equal(home.innerHTML,'');
+    assert.ok(homeClimate.hidden&&devicesClimate.hidden);
+    assert.equal(homeClimate.innerHTML,'');
+    assert.equal(devicesClimate.innerHTML,'');
     assert.deepEqual(window.roggyLivePlantSensorSummaries('pothos'),[]);
   } finally {
     signedIn=false;listeners.get('roggy-auth')?.();
@@ -242,4 +256,25 @@ test('owner-only numbered inventory groups physical pots and keeps independently
     await window.renderPlantsPage();
     assert.equal(root.innerHTML,'');
   } finally{delete globalThis.window; delete globalThis.document;}
+});
+
+test('climate display validates source units, retains real zeros and does not invent unavailable values',()=>{
+  const v=environmentView({name:'Sensor <demo>',room:'example_room',
+    temperature:{value:0,unit:'°C',at:at(-1)},humidity:{value:0,unit:'%',at:at(-4)},battery:{percent:0,at:at(-2)}},now);
+  assert.equal(v.temperature.value,32);
+  assert.equal(v.humidity.value,0);
+  assert.ok(v.humidity.stale);
+  assert.equal(v.battery.value,0);
+  assert.match(climateHomeMarkup(v),/Last known indoor/);
+  assert.match(climateHomeMarkup(v),/32 °F/);
+  assert.match(climateHomeMarkup(v),/0% RH/);
+  assert.match(climateDevicesMarkup(v),/Sensor &lt;demo&gt;/);
+  assert.match(climateDevicesMarkup(v),/<dt>Battery<\/dt><dd>0%<\/dd>/);
+  assert.match(climateDevicesMarkup(v),/Last known · <time datetime=/);
+  const invalid=environmentView({temperature:{value:80,unit:'Kelvin',at:at(-1)},humidity:{value:null,unit:'%',at:at(-1)},battery:{percent:75,at:at(1)}},now);
+  assert.equal(invalid.temperature,null);
+  assert.equal(invalid.humidity,null);
+  assert.equal(invalid.battery,null);
+  assert.match(climateHomeMarkup(invalid),/Indoor readings unavailable/);
+  assert.doesNotMatch(climateHomeMarkup(invalid),/0%|0 °F/);
 });
