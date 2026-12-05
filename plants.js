@@ -103,7 +103,14 @@ function stateForPlant(plant){
 }
 function speciesPots(speciesId){return state.pots.filter(plant=>plant.species_id===speciesId);}
 function speciesSummary(speciesId){
-  const pots=speciesPots(speciesId);if(!pots.length)return {status:'No sensor connected',detail:'No sensor connected · No watering logged',color:'#9ca3af',value:null};
+  const pots=speciesPots(speciesId);
+  const live=window.roggyLivePlantSensorSummary?.(speciesId);
+  if(live && !pots.some(plant=>stateForPlant(plant).moisture.calibrated)){
+    const value=live.current?.value;
+    const reading=value==null?(live.unavailable?'Sensor currently unavailable':'Waiting for an in-soil reading'):`${asNumber(value,1)}% raw moisture${live.stale?' · last known':''}`;
+    return {status:'Live soil sensor',detail:`${live.name} · ${reading}`,color:'#4298cf',value};
+  }
+  if(!pots.length)return {status:'No sensor connected',detail:'No sensor connected · No watering logged',color:'#9ca3af',value:null};
   const states=pots.map(stateForPlant).sort((a,b)=>(SUMMARY_ORDER[b.moisture.status]||0)-(SUMMARY_ORDER[a.moisture.status]||0));
   const selected=states[0];const reading=selected.reading?`${selected.reading.calibrated_vwc_percent!=null?`${asNumber(selected.reading.calibrated_vwc_percent,1)}% calibrated VWC · `:''}${asNumber(selected.reading.raw_value,2)??'—'} ${selected.reading.raw_unit||'raw'} · ${fmtTime(selected.reading.observed_at)}`:'No current soil reading';
   return {...selected.moisture,detail:`${selected.plant.nickname||'Plant'} · ${selected.moisture.calibrated?selected.moisture.detail:reading} · last watered ${relativeTime(selected.lastWater?.event_at)}`};
@@ -117,7 +124,7 @@ function renderShelf(){
   root.innerHTML=state.species.map(species=>{
     const pots=speciesPots(species.id);const summary=speciesSummary(species.id);
     const rows=pots.map((plant,index)=>{const record=stateForPlant(plant);const name=plant.nickname||`${species.common_name} · pot ${index+1}`;const reading=record.reading?`${record.reading.calibrated_vwc_percent!=null?`${asNumber(record.reading.calibrated_vwc_percent,1)}% calibrated VWC · `:''}${asNumber(record.reading.raw_value,2)??'—'} ${record.reading.raw_unit||'raw'} · ${fmtTime(record.reading.observed_at)}`:'No soil reading';return `<button type="button" class="plant-pot-row" data-open-species="${esc(species.id)}" data-plant-id="${esc(plant.id)}"><span><b>${esc(name)}</b><small>Last watered ${esc(relativeTime(record.lastWater?.event_at))} · ${esc(reading)}</small></span>${stateMarkup(record.moisture,record.moisture.calibrated?record.moisture.detail:'')}</button>`;}).join('');
-    return `<article class="plants-shelf-card"><button type="button" class="plants-entry" data-open-species="${esc(species.id)}" aria-label="Open ${esc(species.common_name)} details"><img src="${esc(species.image_path)}" alt="Representative image of ${esc(species.common_name)}; not your plant"><span class="plants-entry-copy"><span class="plants-rep-label">REPRESENTATIVE PHOTO</span><strong>${esc(species.common_name)}</strong><span class="plants-scientific">${esc(species.scientific_name)}</span>${stateMarkup(summary)}</span><span class="plants-chevron" aria-hidden="true">›</span></button>${rows?`<div class="plants-pot-list">${rows}</div>`:`<p class="plants-empty-hint">No individual pot recorded · ${state.signedIn?'Open to add your plant.':'Sign in to add your plant.'}</p>`}</article>`;
+    return `<article class="plants-shelf-card"><button type="button" class="plants-entry" data-open-species="${esc(species.id)}" aria-label="Open ${esc(species.common_name)} details"><img src="${esc(species.image_path)}" alt="Representative image of ${esc(species.common_name)}; not your plant"><span class="plants-entry-copy"><span class="plants-rep-label">REPRESENTATIVE PHOTO</span><strong>${esc(species.common_name)}</strong><span class="plants-scientific">${esc(species.scientific_name)}</span>${stateMarkup(summary,summary.status==='Live soil sensor'?summary.detail:'')}</span><span class="plants-chevron" aria-hidden="true">›</span></button>${rows?`<div class="plants-pot-list">${rows}</div>`:`<p class="plants-empty-hint">No individual pot recorded · ${state.signedIn?'Open to add your plant.':'Sign in to add your plant.'}</p>`}</article>`;
   }).join('');
 }
 
@@ -264,6 +271,7 @@ async function askContext(question){
 }
 
 window.roggyPlantQuestionContext=askContext;
+window.renderPlantShelfLiveSummary=()=>{if(state.loaded&&!$('plantsPage')?.hidden)renderShelf();};
 window.renderPlantsPage=()=>{if(!$('plantsShelf'))return;loadPlantData({refresh:true,render:true});};
 $('plantsShelf')?.addEventListener('click',event=>{const button=event.target.closest('[data-open-species]');if(button)openSpecies(button.dataset.openSpecies);});
 $('plantsRefresh')?.addEventListener('click',()=>{statusMessage('Refreshing plant records…');loadPlantData({refresh:true,render:true});});

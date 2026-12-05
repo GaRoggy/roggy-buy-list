@@ -1,0 +1,23 @@
+.plant-moisture-shelf:not([hidden]){display:grid;gap:14px;margin:12px 0 16px}
+.plant-moisture-card{--moisture-threshold:#b22130;--moisture-trend:#197353;color:var(--ink,#201630);background:var(--surface2,#fff);border:1px solid color-mix(in srgb,var(--ink,#201630) 17%,transparent);border-radius:18px;padding:14px;min-width:0}
+.plant-moisture-card-head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px 18px}
+.plant-moisture-card-head h3{margin:3px 0 0;font-size:1.07rem;overflow-wrap:anywhere}
+.plant-moisture-card-head p,.plant-moisture-latest span,.plant-moisture-note{color:var(--muted,#655b72);font-size:.77rem;margin:.35rem 0}
+.plant-moisture-battery-rating a{color:var(--ink,#201630);text-decoration:underline;text-underline-offset:.13em}
+.plant-moisture-latest{display:grid;align-content:start;gap:1px;text-align:right}
+.plant-moisture-latest strong{font-size:1.45rem;color:var(--moisture-trend)}
+.plant-moisture-latest span{margin:0}
+.plant-moisture-card figure{margin:12px 0 0}
+.plant-moisture-card figcaption{font-weight:700;font-size:.86rem}
+.plant-moisture-chart{display:block;width:100%;height:auto;max-height:300px;margin-top:6px}
+.plant-moisture-chart text{fill:var(--ink,#201630);font-family:system-ui,sans-serif;font-size:12px}
+.plant-moisture-grid{stroke:currentColor;stroke-opacity:.15;vector-effect:non-scaling-stroke}
+.plant-moisture-threshold{stroke:var(--moisture-threshold);stroke-width:1.6;stroke-dasharray:6 4;vector-effect:non-scaling-stroke}
+.plant-moisture-trend{fill:none;stroke:var(--moisture-trend);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.plant-moisture-point{fill:var(--moisture-trend);stroke:var(--surface2,#fff);stroke-width:1;vector-effect:non-scaling-stroke}
+.plant-moisture-moved{fill:var(--surface2,#fff);stroke:var(--ink,#201630);stroke-width:1.4;vector-effect:non-scaling-stroke}
+.plant-moisture-event>span{display:inline-block;width:7px;height:7px;border:1px solid currentColor;border-radius:50%;margin-right:6px}
+.plant-moisture-key-row{display:flex;align-items:baseline;gap:6px;margin:2px 0;color:var(--ink,#201630);font-size:.78rem}
+.plant-moisture-key{display:inline-block;flex:0 0 18px;border-top:2px dashed var(--moisture-threshold);transform:translateY(-.18em)}
+@media(max-width:400px){.plant-moisture-card{padding:10px}.plant-moisture-latest{text-align:left}}
+html[data-mode="dark"] .plant-moisture-card{--moisture-threshold:#ff7b88;--moisture-trend:#60d5a0}
