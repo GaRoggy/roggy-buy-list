@@ -44,3 +44,25 @@ html[data-mode="dark"] .plant-moisture-card[data-series="2"]{--moisture-trend:#7
 .device-environment-card dt,.device-environment-note,.device-environment-card .device-environment-time{color:var(--muted,#655b72);font-size:.72rem;font-weight:550}
 .device-environment-card dd{font-size:.95rem;font-weight:750;margin:2px 0 0}
 .device-environment-note{margin:8px 0 0}
+
+/* The graph is the button; full metadata lives in an owner-only dialog. */
+.plant-moisture-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.plant-moisture-home:not([hidden]){gap:10px;margin:14px 0 18px}
+.plant-moisture-card.plant-moisture-compact{padding:0;border-radius:16px;box-shadow:0 4px 12px color-mix(in srgb,var(--ink,#201630) 5%,transparent);overflow:hidden}
+.plant-moisture-open{display:block;width:100%;min-width:0;border:0;border-radius:inherit;background:none;color:inherit;padding:12px 12px 3px;text-align:left;cursor:pointer}
+.plant-moisture-open:focus-visible{outline:2px solid var(--moisture-trend);outline-offset:-3px}
+.plant-moisture-compact-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.plant-moisture-compact-head strong{font-size:.89rem;font-weight:720;overflow-wrap:anywhere}
+.plant-moisture-compact-value{color:var(--moisture-trend);font-size:clamp(1.34rem,4.8vw,1.65rem);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.04em;white-space:nowrap}
+.plant-moisture-compact-value.is-stale{color:var(--muted,#655b72)}
+.plant-moisture-compact .plant-moisture-chart{margin:0;width:100%;max-height:192px}
+.plant-moisture-compact .plant-moisture-chart text{font-size:14px;fill:var(--muted,#655b72)}
+.plant-moisture-compact .plant-moisture-grid{stroke-opacity:.115}
+.soil-moisture-dialog{box-sizing:border-box;width:min(460px,calc(100vw - 28px));max-height:min(80dvh,680px);padding:0;border-radius:19px;border:1px solid color-mix(in srgb,var(--ink,#201630) 19%,transparent);color:var(--ink,#201630);background:var(--surface2,#fff)}
+.soil-moisture-dialog::backdrop{background:rgba(29,24,44,.48)}
+.soil-moisture-dialog-body{padding:15px 16px;overflow-wrap:anywhere}
+.soil-moisture-dialog-header{display:flex;align-items:flex-start;justify-content:space-between;gap:9px}
+.soil-moisture-dialog h2{font-size:1.15rem;margin:3px 0 0}
+.soil-moisture-dialog-header button{min-width:44px;min-height:44px;border:0;border-radius:50%;color:inherit;background:color-mix(in srgb,var(--ink,#201630) 8%,transparent);font-size:1.25rem}
+.soil-moisture-dialog dl{margin:11px 0 0}.soil-moisture-dialog dl>div{display:grid;grid-template-columns:minmax(90px,.42fr) minmax(0,1fr);gap:6px 12px;border-top:1px solid color-mix(in srgb,var(--ink,#201630) 12%,transparent);padding:8px 0;font-size:.81rem}
+.soil-moisture-dialog dt,.soil-moisture-dialog-note{color:var(--muted,#655b72)}.soil-moisture-dialog dd{margin:0;font-weight:640}.soil-moisture-dialog-note{margin:7px 0 0;font-size:.75rem}.soil-moisture-dialog a{color:inherit;text-decoration:underline;text-underline-offset:2px}
