@@ -231,6 +231,11 @@ test('owner-only numbered inventory groups physical pots and keeps independently
     assert.match(root.innerHTML,/Private &lt;note&gt;/);
     assert.doesNotMatch(shelf.innerHTML,/<img src=""/);
     assert.match(shelf.innerHTML,/No photo/);
+    assert.match(shelf.innerHTML,/<b>Pot 3: Beta<\/b><small>[^<]*58.0% raw moisture<\/small><\/span><div[^>]*>.*?Live soil sensor/s);
+    assert.match(shelf.innerHTML,/<b>Pot 10: Twin A<\/b><small>[^<]*No soil reading<\/small><\/span><div[^>]*>.*?No sensor connected/s);
+    const context=await window.roggyPlantQuestionContext('What should I know about my plants?');
+    assert.match(context,/Pot 3: Beta: sensor Pot 3: Synthetic shared sensor; soil moisture 58.0% raw moisture/);
+    assert.doesNotMatch(context,/58.0% calibrated/);
     owner=false;listeners.get('roggy-auth')({detail:{signedIn:false}});
     assert.equal(root.innerHTML,'');
     assert.equal(root.hidden,true);

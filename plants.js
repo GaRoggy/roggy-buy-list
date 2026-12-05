@@ -92,8 +92,18 @@ function targetFor(speciesId){return state.targets.find(target=>target.species_i
 function lastWaterFor(plantId){return state.watering.filter(row=>row.plant_id===plantId).sort((a,b)=>Date.parse(b.event_at)-Date.parse(a.event_at))[0]||null;}
 function measurementsFor(plantId){return [...state.measurements.filter(row=>row.plant_id===plantId),...state.environmentMeasurements.filter(row=>row.plant_id===plantId)];}
 function sensorForPlant(plantId){const assignment=state.assignments.find(row=>row.plant_id===plantId&&row.ended_at==null);return {assignment,sensor:state.sensors.find(sensor=>sensor.id===assignment?.sensor_id)||null};}
+function liveForNumberedPot(plant){
+  if(!state.signedIn||window.roggyLights?.allowed?.()!==true)return null;
+  const matched=numberedPot(plant.nickname);if(!matched)return null;
+  const sensors=(window.roggyLivePlantSensorSummaries?.(plant.species_id)||[]).filter(sensor=>numberedPot(sensor.name)?.number===matched.number);
+  return sensors.length===1?sensors[0]:null;
+}
+function rawLiveText(live){
+  const raw=live?.current?.value;
+  return raw==null?(live?.unavailable?'Sensor unavailable':'Waiting for a soil reading'):(asNumber(raw,1)+'% raw moisture'+(live.stale?' · last known':''));
+}
 function stateForPlant(plant){
-  const {assignment,sensor}=sensorForPlant(plant.id);const readings=measurementsFor(plant.id).filter(row=>row.metric==='soil_moisture');
+  const {assignment,sensor}=sensorForPlant(plant.id);const live=liveForNumberedPot(plant);const readings=measurementsFor(plant.id).filter(row=>row.metric==='soil_moisture');
   const reading=readings.sort((a,b)=>Date.parse(b.observed_at)-Date.parse(a.observed_at))[0]||null;
   const calibration=state.calibrations.find(item=>item.plant_id===plant.id&&item.sensor_id===sensor?.id)||null;
   const target=targetFor(plant.species_id);const lastWater=lastWaterFor(plant.id);
@@ -103,12 +113,14 @@ function stateForPlant(plant){
     available_water_depletion_percent:Number.isFinite(Number(item.available_water_depletion_percent))?Number(item.available_water_depletion_percent):deriveAvailableWaterDepletion(item,calibration),
   }));
   const forecast=moisture.calibrated&&target?predictWateringTime(history,target.target_max??target.trigger_value):null;
-  return {plant,assignment,sensor,reading,calibration,target,lastWater,moisture,forecast,measurements:measurementsFor(plant.id)};
+  const displayMoisture=!moisture.calibrated&&live?{status:live.unavailable?'Live sensor unavailable':'Live soil sensor',detail:rawLiveText(live),color:'#4298cf',calibrated:false}:moisture;
+  return {plant,assignment,sensor,reading,calibration,target,lastWater,moisture:displayMoisture,forecast,live,measurements:measurementsFor(plant.id)};
 }
 function speciesPots(speciesId){return state.pots.filter(plant=>plant.species_id===speciesId);}
 function speciesSummary(speciesId){
   const pots=speciesPots(speciesId);
-  const live=window.roggyLivePlantSensorSummaries?.(speciesId)||[];
+  const numbers = new Set(pots.map(plant=>numberedPot(plant.nickname)?.number).filter(number=>number!==undefined));
+  const live=(window.roggyLivePlantSensorSummaries?.(speciesId)||[]).filter(sensor=>!numbers.size||numbers.has(numberedPot(sensor.name)?.number));
   if(live.length && (live.length>1 || !pots.some(plant=>stateForPlant(plant).moisture.calibrated))){
     const detail = live.map(sensor=>{
       const value = sensor.current?.value;
@@ -145,9 +157,7 @@ function renderNumberedInventory(){
       }
     }
     const badge=[...sensors.values()].map(sensor=>{
-      const raw=sensor.current?.value;
-      const rawText=raw==null?(sensor.unavailable?'Sensor unavailable':'Waiting for a soil reading'):(asNumber(raw,1)+'% raw moisture'+(sensor.stale?' · last known':''));
-      return '<span class="numbered-pot-sensor">'+esc(rawText)+'</span>';
+      return '<span class="numbered-pot-sensor">'+esc(rawLiveText(sensor))+'</span>';
     }).join('');
     const occupants=group.occupants.map(plant=>'<li><button class="numbered-pot-plant" type="button" data-open-species="'+esc(plant.speciesId)+'">'+esc(plant.label)+'</button>'+(plant.note?'<small>'+esc(plant.note)+'</small>':'')+'</li>').join('');
     return '<article class="numbered-pot-card"><h4>Pot '+group.number+'</h4>'+badge+'<ul>'+occupants+'</ul></article>';
@@ -160,8 +170,8 @@ function renderShelf(){
   if(!state.species.length){root.innerHTML='<div class="plant-empty">Species guidance is unavailable. Use Refresh to try again.</div>';return;}
   root.innerHTML=state.species.map(species=>{
     const pots=speciesPots(species.id);const summary=speciesSummary(species.id);
-    const rows=pots.map((plant,index)=>{const record=stateForPlant(plant);const name=plant.nickname||`${species.common_name} · pot ${index+1}`;const reading=record.reading?`${record.reading.calibrated_vwc_percent!=null?`${asNumber(record.reading.calibrated_vwc_percent,1)}% calibrated VWC · `:''}${asNumber(record.reading.raw_value,2)??'—'} ${record.reading.raw_unit||'raw'} · ${fmtTime(record.reading.observed_at)}`:'No soil reading';return `<button type="button" class="plant-pot-row" data-open-species="${esc(species.id)}" data-plant-id="${esc(plant.id)}"><span><b>${esc(name)}</b><small>Last watered ${esc(relativeTime(record.lastWater?.event_at))} · ${esc(reading)}</small></span>${stateMarkup(record.moisture,record.moisture.calibrated?record.moisture.detail:'')}</button>`;}).join('');
-    return `<article class="plants-shelf-card"><button type="button" class="plants-entry" data-open-species="${esc(species.id)}" aria-label="Open ${esc(species.common_name)} details">${representativeImage(species)}<span class="plants-entry-copy"><span class="plants-rep-label">REPRESENTATIVE PHOTO</span><strong>${esc(species.common_name)}</strong><span class="plants-scientific">${esc(species.scientific_name)}</span>${stateMarkup(summary,summary.live?summary.detail:'')}</span><span class="plants-chevron" aria-hidden="true">›</span></button>${rows?`<div class="plants-pot-list">${rows}</div>`:`<p class="plants-empty-hint">No individual pot recorded · ${state.signedIn?'Open to add your plant.':'Sign in to add your plant.'}</p>`}</article>`;
+    const rows=pots.map((plant,index)=>{const record=stateForPlant(plant);const name=plant.nickname||`${species.common_name} · pot ${index+1}`;const reading=record.live&&!record.moisture.calibrated?rawLiveText(record.live):record.reading?`${record.reading.calibrated_vwc_percent!=null?`${asNumber(record.reading.calibrated_vwc_percent,1)}% calibrated VWC · `:''}${asNumber(record.reading.raw_value,2)??'—'} ${record.reading.raw_unit||'raw'} · ${fmtTime(record.reading.observed_at)}`:'No soil reading';return `<button type="button" class="plant-pot-row" data-open-species="${esc(species.id)}" data-plant-id="${esc(plant.id)}"><span><b>${esc(name)}</b><small>Last watered ${esc(relativeTime(record.lastWater?.event_at))} · ${esc(reading)}</small></span>${stateMarkup(record.moisture,record.moisture.calibrated?record.moisture.detail:'')}</button>`;}).join('');
+    return `<article class="plants-shelf-card"><button type="button" class="plants-entry" data-open-species="${esc(species.id)}" aria-label="Open ${esc(species.common_name)} details">${representativeImage(species)}<span class="plants-entry-copy"><span class="plants-rep-label">${species.image_path?'REPRESENTATIVE PHOTO':'PLANT PROFILE'}</span><strong>${esc(species.common_name)}</strong><span class="plants-scientific">${esc(species.scientific_name)}</span>${stateMarkup(summary,summary.live?summary.detail:'')}</span><span class="plants-chevron" aria-hidden="true">›</span></button>${rows?`<div class="plants-pot-list">${rows}</div>`:`<p class="plants-empty-hint">No individual pot recorded · ${state.signedIn?'Open to add your plant.':'Sign in to add your plant.'}</p>`}</article>`;
   }).join('');
 }
 
@@ -174,7 +184,20 @@ function evidenceMarkup(findings){if(!findings.length)return '<p class="plant-em
 function measurementValue(row){const value=asNumber(row.value??row.calibrated_vwc_percent??row.raw_value,2);const unit=row.unit|| (row.calibrated_vwc_percent!=null?'% VWC':row.raw_unit);return value===null?'Unavailable':`${value} ${unit||''}`.trim();}
 function currentConditionMarkup(record){
   if(!record){return `<div class="plant-condition-card" style="--moisture-color:#9ca3af"><span class="plants-moisture-dot" aria-hidden="true"></span><div><b>No sensor connected</b><p>No sensor is registered to this pot; current moisture, temperature, humidity and light have not been measured.</p></div></div>`;}
-  const {moisture,reading,sensor,calibration,target,lastWater,forecast,measurements}=record;
+  const {moisture,reading,sensor,calibration,target,lastWater,forecast,measurements,live}=record;
+  if(live&&!moisture.calibrated){
+    const observed=live.current?.at;
+    const battery=live.battery?.value;
+    const pairs=[
+      ['Connection',live.name],
+      ['Latest soil reading',rawLiveText(live)],
+      ['Last soil reading time',Number.isFinite(observed)?fmtTime(new Date(observed).toISOString()):'No current soil measurement'],
+      ['Battery',Number.isFinite(battery)?asNumber(battery,0)+'%':'Not reported'],
+      ['Calibration','Live reading is raw; no calibrated interpretation shown'],
+      ['Last watered',lastWater?fmtTime(lastWater.event_at):'No watering logged'],
+    ];
+    return '<div class="plant-condition-card" style="--moisture-color:#4298cf"><span class="plants-moisture-dot" aria-hidden="true"></span><div><b>'+esc(moisture.status)+'</b><p>'+esc(rawLiveText(live))+'</p></div></div><div class="plant-measurement-list">'+pairs.map(([key,value])=>'<div class="plant-measurement-row"><span>'+esc(key)+'</span><b>'+esc(value)+'</b></div>').join('')+'</div><p class="plants-source-note">This raw reading comes from the pot’s live graph. Saved plant measurements and watering events are unchanged.</p>';
+  }
   const statusDetail=moisture.calibrated?moisture.detail:[sensor?`${sensor.display_name||sensor.external_id||sensor.provider} · ${sensor.availability==='online'?'online':sensor.availability==='offline'?'offline':'connection not confirmed'}`:'No sensor connected',moisture.detail].filter(Boolean).join(' · ');
   const lastUpdated=reading?.observed_at?fmtTime(reading.observed_at):'No current soil measurement';
   const moistureTarget=target?targetLabel(target):'No calibrated moisture threshold stored';
@@ -214,7 +237,10 @@ function fertilizationMarkup(species){
 }
 function sensorMarkup(species){
   const pots=speciesPots(species.id);if(!pots.length)return '<p class="plant-empty">Add a plant pot before assigning a sensor. When sensors are purchased, one sensor can be linked to each pot; raw readings and calibration remain separate.</p>';
-  return pots.map((pot,index)=>{const current=sensorForPlant(pot.id).sensor;return `<details class="plant-detail-section"><summary>${esc(pot.nickname||`${species.common_name} · pot ${index+1}`)} · ${esc(current?current.availability==='online'?'Sensor registered · awaiting readings':'Sensor registered · no confirmed connection':'No sensor connected')}</summary><div class="plant-detail-body">${current?`<p>Sensor identity: ${esc(current.display_name||current.external_id||current.provider)} · ${esc(current.provider)}${current.last_seen_at?` · last seen ${esc(fmtTime(current.last_seen_at))}`:''}. Registration does not simulate readings or create a live connection.</p>`:'<p>Link a sensor identity after it is paired. This stores the device reference and plant assignment only; readings still require a local integration and substrate-specific calibration.</p>'}<form class="plant-form" data-plant-form="sensor" data-plant-id="${esc(pot.id)}"><label>Provider<select name="provider"><option value="zigbee2mqtt">Zigbee2MQTT</option><option value="home_assistant">Home Assistant</option><option value="manual">Manual / other</option></select></label><label>Device or entity ID<input name="external_id" maxlength="180" required placeholder="e.g. sensor.plant_moisture"></label><label class="wide">Display name (optional)<input name="display_name" maxlength="100"></label><div class="plant-form-actions"><button class="primary" type="submit">${current?'Update sensor link':'Link sensor identity'}</button></div></form></div></details>`;}).join('');
+  return pots.map((pot,index)=>{
+    const current=sensorForPlant(pot.id).sensor, live=liveForNumberedPot(pot);
+    if(live&&!current)return '<details class="plant-detail-section"><summary>'+esc(pot.nickname||species.common_name)+' &#183; Live soil sensor</summary><div class="plant-detail-body"><p>'+esc(live.name)+' &#183; '+esc(rawLiveText(live))+'</p><p>This pot is connected through the live graph. No manual sensor identity is needed for its raw readings.</p></div></details>';
+    return `<details class="plant-detail-section"><summary>${esc(pot.nickname||`${species.common_name} · pot ${index+1}`)} · ${esc(current?current.availability==='online'?'Sensor registered · awaiting readings':'Sensor registered · no confirmed connection':'No sensor connected')}</summary><div class="plant-detail-body">${current?`<p>Sensor identity: ${esc(current.display_name||current.external_id||current.provider)} · ${esc(current.provider)}${current.last_seen_at?` · last seen ${esc(fmtTime(current.last_seen_at))}`:''}. Registration does not simulate readings or create a live connection.</p>`:'<p>Link a sensor identity after it is paired. This stores the device reference and plant assignment only; readings still require a local integration and substrate-specific calibration.</p>'}<form class="plant-form" data-plant-form="sensor" data-plant-id="${esc(pot.id)}"><label>Provider<select name="provider"><option value="zigbee2mqtt">Zigbee2MQTT</option><option value="home_assistant">Home Assistant</option><option value="manual">Manual / other</option></select></label><label>Device or entity ID<input name="external_id" maxlength="180" required placeholder="e.g. sensor.plant_moisture"></label><label class="wide">Display name (optional)<input name="display_name" maxlength="100"></label><div class="plant-form-actions"><button class="primary" type="submit">${current?'Update sensor link':'Link sensor identity'}</button></div></form></div></details>`;}).join('');
 }
 function sourceSectionMarkup(species){
   const findings=state.findings.filter(item=>item.species_id===species.id);const targets=state.targets.filter(item=>item.species_id===species.id);const sourceIds=new Set([...(SPECIES_SOURCE_IDS[species.id]||[]),...findings.map(item=>item.source_id),...targets.map(item=>item.source_id)]);const sources=[...sourceIds].map(id=>sourceFor(id)).filter(Boolean);
@@ -301,7 +327,7 @@ async function askContext(question){
     const targets=state.targets.filter(item=>item.species_id===species.id);for(const item of targets)result.push(`Research target [${item.confidence}; ${item.evidence_class}; ${item.target_kind}]: ${item.metric} ${targetLabel(item)}. ${item.applicability} Assumptions: ${item.assumptions||'none recorded'}`);
     const findings=state.findings.filter(item=>item.species_id===species.id);for(const item of findings)result.push(`Finding [${item.confidence}; ${item.evidence_class}]: ${item.finding} Applicability: ${item.applicability}.`);
     const pots=speciesPots(species.id);if(!pots.length)result.push('Owner plant records: no pot records yet. Sensors, watering history, and live measurements are unavailable.');
-    for(const [index,pot] of pots.entries()){const current=stateForPlant(pot);result.push(`Owner pot ${pot.nickname||index+1}: sensor ${current.sensor?`${current.sensor.provider} (${current.sensor.availability})`:'not connected'}; soil moisture ${current.reading?`${measurementValue(current.reading)}; status ${current.moisture.status}; observed ${fmtTime(current.reading.observed_at)}`:'not measured'}; last watered ${current.lastWater?fmtTime(current.lastWater.event_at):'not logged'}; prediction ${current.forecast?`${Math.round(current.forecast.hours)} hours`:'not enough measured history'}.`);}
+    for(const [index,pot] of pots.entries()){const current=stateForPlant(pot);result.push(`Owner pot ${pot.nickname||index+1}: sensor ${current.live?current.live.name:current.sensor?`${current.sensor.provider} (${current.sensor.availability})`:'not connected'}; soil moisture ${current.live&&!current.moisture.calibrated?rawLiveText(current.live):current.reading?`${measurementValue(current.reading)}; status ${current.moisture.status}; observed ${fmtTime(current.reading.observed_at)}`:'not measured'}; last watered ${current.lastWater?fmtTime(current.lastWater.event_at):'not logged'}; prediction ${current.forecast?`${Math.round(current.forecast.hours)} hours`:'not enough measured history'}.`);}
     const relevant=state.sources.filter(source=>targets.some(item=>item.source_id===source.id)||findings.some(item=>item.source_id===source.id));for(const source of relevant.slice(0,4))result.push(`Source: ${source.organization}, ${source.title}${source.url?` (${source.url})`:''}. ${source.limitations||''}`);
   }
   return result.join('\n').slice(0,3500);
@@ -311,7 +337,7 @@ window.roggyPlantQuestionContext=askContext;
 window.renderPlantShelfLiveSummary=()=>{if(state.loaded&&!$('plantsPage')?.hidden)renderShelf();};
 window.renderPlantsPage=()=>{if(!$('plantsShelf'))return;return loadPlantData({refresh:true,render:true});};
 for(const id of ['plantsShelf','numberedPlantPots'])$(id)?.addEventListener('click',event=>{const button=event.target.closest('[data-open-species]');if(button)openSpecies(button.dataset.openSpecies);});
-window.addEventListener?.('roggy-auth',event=>{if(!event.detail?.signedIn){const inventory=$('numberedPlantPots');if(inventory){inventory.hidden=true;inventory.replaceChildren();}}});
+window.addEventListener?.('roggy-auth',event=>{if(!event.detail?.signedIn){const inventory=$('numberedPlantPots');if(inventory){inventory.hidden=true;inventory.replaceChildren();}if($('plantDetailDialog')?.open)$('plantDetailDialog').close();}});
 $('plantsRefresh')?.addEventListener('click',()=>{statusMessage('Refreshing plant records…');loadPlantData({refresh:true,render:true});});
 $('plantDetailDialog')?.addEventListener('click',event=>{if(event.target===$('plantDetailDialog'))$('plantDetailDialog').close();});
 supabase?.auth.onAuthStateChange(()=>{if($('plantsPage')&&!$('plantsPage').hidden)setTimeout(()=>loadPlantData({refresh:true,render:true}),0);});
