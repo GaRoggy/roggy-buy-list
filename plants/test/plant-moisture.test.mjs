@@ -110,7 +110,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
   assert.match(sw,/"plant-moisture.js\?v=4"/);
-  assert.match(sw,/"plant-moisture.css\?v=4"/);
+  assert.match(sw,/"plant-moisture.css\?v=5"/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{

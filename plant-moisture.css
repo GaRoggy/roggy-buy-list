@@ -69,46 +69,33 @@ html[data-mode="dark"] .plant-moisture-card[data-series="2"]{--moisture-trend:#7
 
 /* Soil slides: a quiet presentation canvas; the complete measurement record stays in the dialog. */
 .plant-moisture-home:not([hidden]){grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:clamp(10px,1.5vw,18px);margin:16px 0 24px}
-.plant-moisture-card.plant-moisture-compact{
-  --moisture-trend:#1b765b;--soil-paper:#fff;--soil-ink:#182d2a;--soil-subtle:#526563;
-  --soil-panel:#f4f9f6;--soil-rim:#dce8e1;--soil-shade:#294c38;--moisture-threshold:#b8434f;
-  color:var(--soil-ink);background:var(--soil-paper);border:1px solid var(--soil-rim);
-  border-radius:20px;box-shadow:0 2px 6px #203e2b09,0 9px 22px #203e2b10
-}
-.plant-moisture-compact[data-series="1"]{--moisture-trend:#6650a5;--soil-panel:#f7f5fc;--soil-rim:#e6def1;--soil-shade:#554074}
-.plant-moisture-compact[data-series="2"]{--moisture-trend:#1d7180;--soil-panel:#f2f8fb;--soil-rim:#dae7ee;--soil-shade:#2c5863}
-html[data-mode="dark"] .plant-moisture-card.plant-moisture-compact{--soil-paper:#1d2d29;--soil-ink:#edf6f1;--soil-subtle:#b4cabb;--soil-panel:#223832;--soil-rim:#40564e;--soil-shade:#b7d3c1;--moisture-trend:#82d2ad;--moisture-threshold:#f08790;box-shadow:0 8px 20px #0003}
-html[data-mode="dark"] .plant-moisture-compact[data-series="1"]{--soil-paper:#282436;--soil-panel:#302942;--soil-rim:#514660;--soil-ink:#f5eeff;--soil-subtle:#c7bdd8;--soil-shade:#cfc0e3;--moisture-trend:#cbb4ff}
-html[data-mode="dark"] .plant-moisture-compact[data-series="2"]{--soil-paper:#1f2d35;--soil-panel:#243942;--soil-rim:#405861;--soil-ink:#ecf7fc;--soil-subtle:#b5cbd4;--soil-shade:#bdd9e5;--moisture-trend:#83d3e2}
+.plant-moisture-card.plant-moisture-compact{border-radius:20px}
 .plant-moisture-open{
   box-sizing:border-box;height:100%;display:grid;grid-template-rows:auto 1fr auto;align-items:end;
   color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;outline-offset:-4px;
-  padding:clamp(12px,1.7vw,20px);transition:background-color .16s ease
+  padding:clamp(12px,1.7vw,20px)
 }
 .plant-moisture-open:focus-visible{outline:2px solid var(--moisture-trend);outline-offset:-4px}
-.plant-moisture-open:active{background:color-mix(in srgb,var(--soil-paper) 86%,var(--moisture-trend))}
-@media(hover:hover){.plant-moisture-open:hover{background:color-mix(in srgb,var(--soil-paper) 94%,var(--moisture-trend))}}
 .plant-moisture-compact-head{align-items:center;gap:6px 14px;min-height:44px;padding:0 3px 9px}
 .plant-moisture-compact-head strong{font-size:clamp(.92rem,1.6vw,1.08rem);font-weight:700;line-height:1.24;letter-spacing:-.016em;text-wrap:pretty}
 .plant-moisture-compact-value{font-size:clamp(1.65rem,3.6vw,2.32rem);font-weight:780;line-height:1;letter-spacing:-.06em}
 .soil-slide-unit{font-size:.56em;letter-spacing:0;margin-inline-start:.08em;vertical-align:12%;font-weight:710}
-.plant-moisture-compact-value.is-stale,.plant-moisture-compact[data-coverage="empty"] .plant-moisture-compact-value{color:var(--soil-subtle)}
+.plant-moisture-compact-value.is-stale,.plant-moisture-compact[data-coverage="empty"] .plant-moisture-compact-value{color:var(--muted,#655b72)}
 .plant-moisture-compact .soil-slide-plot{
   display:block;min-height:0;max-height:none;width:100%;aspect-ratio:480/136;
-  background:var(--soil-panel);border-radius:12px;overflow:hidden
+  border-radius:12px;overflow:hidden
 }
-.soil-slide-rail{fill:none;stroke:var(--soil-shade);stroke-opacity:.13;vector-effect:non-scaling-stroke}
+.soil-slide-rail{fill:none;stroke:currentColor;stroke-opacity:.13;vector-effect:non-scaling-stroke}
 .soil-slide-threshold{stroke-width:1.45;stroke-dasharray:3.8 4;stroke-linecap:round;opacity:.93}
 .soil-slide-trend{stroke-width:2.55}
 .soil-slide-color-top{stop-color:var(--moisture-trend);stop-opacity:.27}
 .soil-slide-color-base{stop-color:var(--moisture-trend);stop-opacity:.025}
 .soil-slide-single{fill:var(--moisture-trend);opacity:.79}
 .soil-slide-halo{fill:var(--moisture-trend);opacity:.23}
-.plant-moisture-point.soil-slide-end{stroke:var(--soil-paper);stroke-width:1.45}
-.soil-slide-move{fill:var(--soil-panel);stroke:var(--soil-subtle);stroke-width:1.05}
+.plant-moisture-point.soil-slide-end{stroke:var(--surface2,#fff);stroke-width:1.45}
+.soil-slide-move{fill:var(--surface2,#fff);stroke:var(--muted,#655b72);stroke-width:1.05}
 .plant-moisture-compact[data-coverage="empty"] .soil-slide-rail{stroke-opacity:.075}
 .plant-moisture-compact[data-coverage="empty"] .soil-slide-threshold{opacity:.65}
-.soil-slide-time{display:flex;justify-content:space-between;gap:8px;color:var(--soil-subtle);font-size:.69rem;font-weight:600;line-height:1.3;padding:6px 3px 0;letter-spacing:.012em}
+.soil-slide-time{display:flex;justify-content:space-between;gap:8px;color:var(--muted,#655b72);font-size:.69rem;font-weight:600;line-height:1.3;padding:6px 3px 0;letter-spacing:.012em}
 @media(max-width:420px){.plant-moisture-card.plant-moisture-compact{border-radius:17px}.plant-moisture-compact .soil-slide-plot{border-radius:10px}}
-@media(prefers-reduced-motion:reduce){.plant-moisture-open{transition:none}}
 @media(forced-colors:active){.plant-moisture-open:focus-visible{outline-color:Highlight}.soil-slide-trend,.soil-slide-threshold{stroke:CanvasText}.soil-slide-single,.soil-slide-end{fill:CanvasText}}
