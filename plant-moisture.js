@@ -21,20 +21,39 @@ function plantTitle(value){
 }
 
 
+
+/* Limit tangent lengths so every Bezier control stays in its two measured endpoints. */
+export function measuredCurve(points) {
+  if(points.length<2)return '';
+  const slopes=points.slice(1).map(([x,y],i)=>(y-points[i][1])/(x-points[i][0]));
+  const tangents=points.map((_,i)=>{
+    const left=slopes[i-1]??slopes[i],right=slopes[i]??left;
+    if(!Number.isFinite(left)||!Number.isFinite(right)||left*right<=0)return 0;
+    return Math.sign(left)*Math.min(Math.abs(left),Math.abs(right));
+  });
+  const f=n=>n.toFixed(3);
+  return 'M'+points[0].map(f).join(' ')+points.slice(1).map(([x,y],i)=>{
+    const [fromX,fromY]=points[i], step=(x-fromX)/3;
+    return 'C'+[fromX+step,fromY+tangents[i]*step,x-step,y-tangents[i+1]*step,x,y].map(f).join(' ');
+  }).join('');
+}
+
 export function slideGraphMarkup(view, key='soil-slide') {
-  const x=at=>10+(at-view.left)/WINDOW_MS*460, y=value=>121-value*1.05;
-  const xy=point=>x(point.at).toFixed(2)+','+y(point.value).toFixed(2);
+  const x=at=>10+(at-view.left)/WINDOW_MS*460, y=value=>121-value*1.05, f=n=>n.toFixed(3);
   const id='soil-fade-'+key;
   const defs='<defs><linearGradient id="'+id+'" x1="0%" y1="0%" x2="0%" y2="100%"><stop class="soil-slide-color-top" offset="0%"/><stop class="soil-slide-color-base" offset="100%"/></linearGradient></defs>';
-  const rails='<path class="soil-slide-rail" d="M10 16H470 M10 68.5H470 M10 121H470"/>';
+  const rails='<path class="soil-slide-rail" d="M10 121H470"/>';
   const threshold=view.threshold===null?'':'<path class="plant-moisture-threshold soil-slide-threshold" d="M10 '+y(view.threshold)+'H470"/>';
-  const areas=view.segments.filter(run=>run.length>1).map(run=>'<polygon fill="url(#'+id+')" points="'+x(run[0].at).toFixed(2)+',121 '+run.map(xy).join(' ')+' '+x(run.at(-1).at).toFixed(2)+',121"/>').join('');
-  const dot=(point,style,r)=>'<circle class="'+style+'" cx="'+x(point.at).toFixed(2)+'" cy="'+y(point.value).toFixed(2)+'" r="'+r+'"/>';
-  const runs=view.segments.map(run=>run.length>1?'<polyline class="plant-moisture-trend soil-slide-trend" points="'+run.map(xy).join(' ')+'"/>':run[0]!==view.current?dot(run[0],'soil-slide-single',3.4):'').join('');
-  const focus=view.history.includes(view.current)?dot(view.current,'soil-slide-halo',8.2)+dot(view.current,'plant-moisture-point soil-slide-end',4.6):'';
-  const moves=view.moveEvents.map(at=>'<circle class="plant-moisture-moved soil-slide-move" cx="'+x(at).toFixed(2)+'" cy="128" r="2.9"/>').join('');
+  // At most one pillar per time strip; every selected mark is a real measurement.
+  const selected=[...new Map(view.history.map(point=>[Math.min(13,Math.floor((x(point.at)-10)/33)),point])).values()];
+  const pillars=selected.filter(point=>point.value>0).map(point=>'<rect class="soil-slide-pillar" fill="url(#'+id+')" x="'+f(x(point.at)-2.25)+'" y="'+f(y(point.value))+'" width="4.5" height="'+f(121-y(point.value))+'" rx="1.5"/>').join('');
+  const dot=(point,style,r)=>'<circle class="'+style+'" cx="'+f(x(point.at))+'" cy="'+f(y(point.value))+'" r="'+r+'"/>';
+  const runs=view.segments.map(run=>run.length>1?'<path class="plant-moisture-trend soil-slide-trend" d="'+measuredCurve(run.map(point=>[x(point.at),y(point.value)]))+'"/>':run[0]!==view.current?dot(run[0],'soil-slide-single',2.6):'').join('');
+  const anchors=selected.filter(point=>point!==view.current).map(point=>dot(point,'soil-slide-observed',1.55)).join('');
+  const focus=view.history.includes(view.current)?dot(view.current,'soil-slide-halo',5.6)+dot(view.current,'plant-moisture-point soil-slide-end',3.5):'';
+  const moves=view.moveEvents.map(at=>'<circle class="plant-moisture-moved soil-slide-move" cx="'+f(x(at))+'" cy="128" r="2.5"/>').join('');
   const info='Soil moisture, past four days; '+view.history.length+' recorded reading'+(view.history.length===1?'':'s')+(view.incomplete?'; data gaps shown':'')+(view.threshold===null?'':'; '+view.thresholdStatus+' watering check line '+fmtPercent(view.threshold))+(view.moveEvents.length?'; probe moved '+view.moveEvents.length+' time'+(view.moveEvents.length===1?'':'s'):'');
-  return '<svg class="plant-moisture-chart soil-slide-plot" viewBox="0 0 480 136" role="img" aria-label="'+esc(info)+'">'+defs+rails+areas+threshold+runs+focus+moves+'</svg><span class="soil-slide-time" aria-hidden="true"><span>4 days ago</span><span>Now</span></span>';
+  return '<svg class="plant-moisture-chart soil-slide-plot" viewBox="0 0 480 136" role="img" aria-label="'+esc(info)+'">'+defs+rails+pillars+threshold+runs+anchors+focus+moves+'</svg><span class="soil-slide-time" aria-hidden="true"><span>4 days ago</span><span>Now</span></span>';
 }
 
 export function graphMarkup(view) {

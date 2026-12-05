@@ -99,3 +99,42 @@ html[data-mode="dark"] .plant-moisture-card[data-series="2"]{--moisture-trend:#7
 .soil-slide-time{display:flex;justify-content:space-between;gap:8px;color:var(--muted,#655b72);font-size:.69rem;font-weight:600;line-height:1.3;padding:6px 3px 0;letter-spacing:.012em}
 @media(max-width:420px){.plant-moisture-card.plant-moisture-compact{border-radius:17px}.plant-moisture-compact .soil-slide-plot{border-radius:10px}}
 @media(forced-colors:active){.plant-moisture-open:focus-visible{outline-color:Highlight}.soil-slide-trend,.soil-slide-threshold{stroke:CanvasText}.soil-slide-single,.soil-slide-end{fill:CanvasText}}
+
+/* The established card and plot backgrounds are untouched. Only the marks and metric follow the UI color. */
+.plant-moisture-card.plant-moisture-compact{
+  --soil-accent:color-mix(in srgb,var(--accent) 82%,var(--ink));
+  --soil-glow:var(--accent-shadow);
+  --soil-metal-top:var(--ink);
+  --soil-metal-edge:color-mix(in srgb,var(--accent) 70%,var(--ink))
+}
+html[data-mode="dark"] .plant-moisture-card.plant-moisture-compact{
+  --soil-accent:color-mix(in srgb,var(--accent2) 42%,var(--accent-soft));
+  --soil-glow:color-mix(in srgb,var(--accent2) 42%,transparent);
+  --soil-metal-edge:color-mix(in srgb,var(--accent-soft) 68%,var(--ink))
+}
+.plant-moisture-compact-head{justify-content:space-between;align-items:flex-start;min-height:52px;padding-bottom:4px}
+.plant-moisture-compact-head strong{padding-top:.36em;text-align:right}
+.plant-moisture-compact-value{
+  order:-1;color:var(--soil-accent);font-size:clamp(2.35rem,5.45vw,3.2rem);
+  font-weight:780;letter-spacing:-.072em;line-height:.99
+}
+@supports ((background-clip:text) or (-webkit-background-clip:text)){
+  .plant-moisture-compact-value:not(.is-stale){background-image:linear-gradient(162deg,var(--soil-metal-top) 18%,var(--soil-metal-edge) 88%);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+  .plant-moisture-compact[data-coverage="empty"] .plant-moisture-compact-value{-webkit-text-fill-color:currentColor}
+}
+.plant-moisture-open:focus-visible{outline-color:var(--soil-accent)}
+.soil-slide-rail{stroke-opacity:.17}
+.soil-slide-trend{stroke:var(--soil-accent);stroke-width:1.55;filter:drop-shadow(0 0 2.8px var(--soil-glow))}
+.soil-slide-color-top{stop-color:var(--soil-accent);stop-opacity:.26}
+.soil-slide-color-base{stop-color:var(--soil-accent);stop-opacity:0}
+.soil-slide-observed,.soil-slide-single,.soil-slide-halo,.plant-moisture-point.soil-slide-end{fill:var(--soil-accent)}
+.soil-slide-observed{opacity:.79}
+.plant-moisture-point.soil-slide-end{stroke-width:1.1}
+.soil-slide-threshold{stroke-width:1.2;opacity:.82}
+@media(forced-colors:active){
+  .plant-moisture-open:focus-visible{outline-color:Highlight}
+  .plant-moisture-compact-value:not(.is-stale){background:none;color:CanvasText;-webkit-text-fill-color:CanvasText}
+  .soil-slide-trend,.soil-slide-threshold{stroke:CanvasText;filter:none}
+  .soil-slide-pillar,.soil-slide-halo{display:none}
+  .soil-slide-observed,.soil-slide-single,.plant-moisture-point.soil-slide-end{fill:CanvasText}
+}

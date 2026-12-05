@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {environmentView, moistureView, WINDOW_MS, SAMPLE_MS} from '../../plant-moisture-model.mjs';
-import {graphMarkup,cardMarkup,compactMoistureMarkup,moistureDetailsMarkup,climateHomeMarkup,climateDevicesMarkup} from '../../plant-moisture.js';
+import {measuredCurve,graphMarkup,cardMarkup,compactMoistureMarkup,moistureDetailsMarkup,climateHomeMarkup,climateDevicesMarkup} from '../../plant-moisture.js';
 
 const now=Date.parse('2026-12-05T04:00:00Z'), at=h=>new Date(now+h*3600000).toISOString();
 const fixture={id:'test_shared_pot',name:'Shared test pot',room:'living_room',placementAt:at(-18),wateringThreshold:30,
@@ -101,7 +101,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<div id="homeTranscriptHost"[^>]*>.*<section id="homeLiveMoisture"[^>]*hidden><\/section>\s*<\/main>/s);
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=4"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=5"/g).length,1);
   assert.match(css,/--moisture-threshold:#b22130/);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--moisture-threshold\)/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
@@ -109,8 +109,8 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=4"/);
-  assert.match(sw,/"plant-moisture.css\?v=5"/);
+  assert.match(sw,/"plant-moisture.js\?v=5"/);
+  assert.match(sw,/"plant-moisture.css\?v=6"/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -316,8 +316,8 @@ test('compact soil graph has no inline metadata or pot number; dialog contains o
 test('presentation plots preserve real gaps, sparse points, distinct gradients and threshold semantics',()=>{
   const render=(input,key='home-0')=>compactMoistureMarkup(moistureView(input,now),0,key);
   const split=render({...fixture,name:'Pot 9: Example',events:[{at:at(-1),kind:'sensor_moved'}]});
-  assert.equal((split.match(/<polyline/g)||[]).length,1);
-  assert.equal((split.match(/<polygon/g)||[]).length,1);
+  assert.equal((split.match(/class="plant-moisture-trend soil-slide-trend"/g)||[]).length,1);
+  assert.ok(split.includes('class="soil-slide-pillar"'));
   assert.equal((split.match(/soil-slide-halo/g)||[]).length,1);
   assert.match(split,/data gaps shown.*provisional watering check line 30%.*probe moved 1 time/);
   assert.doesNotMatch(split,/<text|Pot 9|3d ago/);
@@ -325,10 +325,10 @@ test('presentation plots preserve real gaps, sparse points, distinct gradients a
   assert.match(render(fixture,'plants-0'),/id="soil-fade-plants-0-0"/);
   const sparse=render({...fixture,current:null,samples:[{at:at(-4),moisture:62}]});
   assert.match(sparse,/data-coverage="single".*last known 62%/);
-  assert.doesNotMatch(sparse,/<polyline|<polygon/);
+  assert.doesNotMatch(sparse,/soil-slide-trend/);
   const empty=render({...fixture,current:null,samples:[]});
   assert.match(empty,/data-coverage="empty".*no soil reading yet/);
-  assert.doesNotMatch(empty,/<polyline|<polygon|soil-slide-end/);
+  assert.doesNotMatch(empty,/soil-slide-trend|soil-slide-pillar|soil-slide-end/);
 });
 
 test('initial transient retry stays quiet, retained data becomes stale, and sign-out cancels retry',async()=>{
@@ -367,4 +367,30 @@ test('initial transient retry stays quiet, retained data becomes stale, and sign
     assert.equal(requests.length,4);
     assert.match(home.innerHTML,/unavailable right now/);
   }finally{owner=false;listeners.get('roggy-auth')?.();delete globalThis.window;delete globalThis.document;}
+});
+
+test('monotone trend hits every actual observation without overshooting a local rise, fall or flat',()=>{
+  const input=[[0,60],[1,30],[13,25],[14,25],[17,70],[18,40],[100,80]];
+  const svg=measuredCurve(input);
+  assert.match(svg,/^M0\.000 60\.000/);
+  const segments=[...svg.matchAll(/C([\d. -]+)/g)].map(x=>x[1].trim().split(' ').map(Number));
+  assert.equal(segments.length,input.length-1);
+  segments.forEach(([x1,y1,x2,y2,x,y],i)=>{
+    const [ax,ay]=input[i], [bx,by]=input[i+1], lo=Math.min(ay,by),hi=Math.max(ay,by);
+    assert.deepEqual([x,y],[bx,by]); assert.ok(ax<=x1&&x1<=x2&&x2<=bx);
+    assert.ok(lo<=y1&&y1<=hi&&lo<=y2&&y2<=hi);
+    assert.ok(ay<=by?y1<=y2:y1>=y2);
+  });
+});
+
+test('dense real observations use at most 14 thin pillars at measured samples and one curve per run',()=>{
+  const samples=Array.from({length:574},(_,i)=>({at:new Date(now-(574-i)*SAMPLE_MS).toISOString(),moisture:(i*3)%92+3}));
+  const view=moistureView({...fixture,placementAt:at(-96),current:null,samples},now);
+  const html=compactMoistureMarkup(view);
+  const pillars=[...html.matchAll(/class="soil-slide-pillar"[^>]* x="([\d.]+)" y="([\d.]+)"/g)];
+  assert.equal(pillars.length,14);
+  assert.equal((html.match(/class="plant-moisture-trend soil-slide-trend"/g)||[]).length,1);
+  for(const [,x,y] of pillars){
+    assert.ok(view.history.some(p=>Math.abs((10+(p.at-view.left)/WINDOW_MS*460-2.25)-Number(x))<.001&&Math.abs((121-p.value*1.05)-Number(y))<.001));
+  }
 });
