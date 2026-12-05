@@ -69,8 +69,8 @@ test('plant text colors meet 4.5:1 contrast in both supported modes', () => {
 });
 
 test('the installed PWA receives the corrected Plants stylesheet', () => {
-  assert.match(indexHtml, /plants\.css\?v=2/);
+  assert.match(indexHtml, /plants\.css\?v=3/);
   const cacheVersion = Number(serviceWorker.match(/const CACHE='roggy-lists-v(\d+)'/)?.[1]);
   assert.ok(cacheVersion >= 108, 'The service-worker cache cannot predate the corrected stylesheet.');
-  assert.match(serviceWorker, /plants\.css\?v=2/);
+  assert.match(serviceWorker, /plants\.css\?v=3/);
 });

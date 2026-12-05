@@ -106,3 +106,21 @@ export function relativeTime(value, now = Date.now()) {
   const days = Math.floor(hours / 24);
   return `${days} day${days === 1 ? '' : 's'} ago`;
 }
+
+export function numberedPot(nickname){
+  if(typeof nickname!=='string')return null;
+  const match=nickname.trim().match(/^pot\s+([1-9]\d{0,2})\s*[:\u2013\u2014-]\s*(\S.{0,119})$/iu);
+  return match ? {number:Number(match[1]),label:match[2].trim()} : null;
+}
+
+export function groupNumberedPots(plants, species){
+  const catalog=new Set(species.map(entry=>entry.id));
+  const grouped=new Map();
+  for(const plant of plants){
+    if(!catalog.has(plant.species_id)||plant.active===false)continue;
+    const pot=numberedPot(plant.nickname);if(!pot)continue;
+    if(!grouped.has(pot.number))grouped.set(pot.number,[]);
+    grouped.get(pot.number).push({speciesId:plant.species_id,label:pot.label,note:typeof plant.notes==='string'?plant.notes.trim().slice(0,240):''});
+  }
+  return [...grouped.entries()].sort(([a],[b])=>a-b).map(([number,occupants])=>({number,occupants}));
+}

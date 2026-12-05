@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="network.css?v=2">
 <link rel="stylesheet" href="pc-health.css?v=2">
 <link rel="stylesheet" href="garmin.css?v=2">
-<link rel="stylesheet" href="plants.css?v=2">
+<link rel="stylesheet" href="plants.css?v=3">
 <link rel="stylesheet" href="plant-moisture.css?v=1">
 <link rel="stylesheet" href="laynegarmin-manager.css?v=1">
 <link rel="stylesheet" href="lighting.css?v=1">
@@ -335,6 +335,7 @@
   <main class="system-main plants-main">
     <div class="system-intro"><span class="eyebrow">PLANT TRACKING</span><h2>Plants</h2><p>Species guidance and per-pot care records. Live raw readings appear when a sensor reports; calibrated readings are labeled separately.</p></div>
     <div class="plants-toolbar"><span id="plantsStatus" class="status" role="status" aria-live="polite"></span><button id="plantsRefresh" class="secondary" type="button">Refresh</button></div>
+    <section id="numberedPlantPots" class="numbered-plant-pots" aria-labelledby="numberedPlantPotsTitle" hidden></section>
     <section id="plantsLiveMoisture" class="plant-moisture-shelf" aria-label="Live shared-pot moisture" hidden></section>
   <div id="plantsShelf" class="plants-shelf" aria-live="polite"></div>
     <p class="plants-source-note">Plant images are generated representative photos, not photos of your actual plants. Species guidance is source-labeled; numeric targets may be provisional.</p>
@@ -672,7 +673,7 @@
 <script type="module" src="layne-activity.js?v=1"></script>
 <script src="laynegarmin-manager.js?v=2"></script>
 <script type="module" src="garmin-dashboard.js?v=2"></script>
-<script type="module" src="plants.js?v=2"></script>
+<script type="module" src="plants.js?v=3"></script>
 <script type="module" src="plant-moisture.js?v=1"></script>
 <script src="push-notifications.js?v=3"></script>
 <script src="monitor-ui.js?v=53"></script>

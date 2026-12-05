@@ -14,3 +14,17 @@
 .plant-target{color:var(--plant-ink);background:color-mix(in srgb,var(--plant-surface) 95%,var(--accent,#6d28d9) 5%)}
 .plant-evidence{color:var(--plant-ink);background:color-mix(in srgb,var(--plant-surface) 96%,var(--accent,#6d28d9) 4%)}
 .plant-empty{color:var(--plant-ink);background:color-mix(in srgb,var(--plant-surface) 96%,var(--accent,#6d28d9) 4%)}
+
+.numbered-plant-pots:not([hidden]){display:grid;gap:9px;margin:14px 0 20px}
+.numbered-plant-pots>header{display:flex;align-items:end;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.numbered-plant-pots>header h3{margin:3px 0 0;font-size:1.1rem}
+.numbered-plant-pots>header>span,.numbered-pot-card small{color:var(--muted,#655b72);font-size:.73rem}
+.numbered-pot-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,168px),1fr));gap:8px}
+.numbered-pot-card{display:grid;align-content:start;gap:4px;min-width:0;padding:10px 12px;color:var(--ink,#201630);background:var(--surface2,#fff);border:1px solid color-mix(in srgb,var(--accent,#6d28d9) 23%,transparent);border-radius:13px}
+.numbered-pot-card h4{font-size:.8rem;margin:0}
+.numbered-pot-card ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.numbered-pot-card li{display:grid;justify-items:start;min-width:0}
+.numbered-pot-card li small{overflow-wrap:anywhere}
+.numbered-pot-plant{padding:2px 0;max-width:100%;border:0;background:none;color:inherit;cursor:pointer;text-align:left;font-size:.86rem;font-weight:700;text-decoration:underline;text-underline-offset:.15em;overflow-wrap:anywhere}
+.numbered-pot-sensor{width:fit-content;padding:2px 5px;border-radius:5px;background:color-mix(in srgb,#45a66f 16%,transparent);font-size:.71rem}
+.plant-representative-placeholder{display:grid;align-content:center;text-align:center;min-height:70px;aspect-ratio:1;border-radius:13px;background:color-mix(in srgb,var(--accent,#6d28d9) 13%,var(--surface2,#fff));color:var(--muted,#655b72);font-size:.68rem}

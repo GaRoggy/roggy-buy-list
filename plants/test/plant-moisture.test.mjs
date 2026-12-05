@@ -187,3 +187,54 @@ test('signed-in Plants renderer hides chrysanthemum cards and care lookups witho
     assert.equal(pots.length,2);
   }finally{delete globalThis.window;delete globalThis.document;}
 });
+
+test('owner-only numbered inventory groups physical pots and keeps independently named plants',async()=>{
+  const root={id:'numberedPlantPots',innerHTML:'',hidden:true,addEventListener:()=>{},replaceChildren(){this.innerHTML='';}};
+  const shelf={innerHTML:'',addEventListener:()=>{}}, status={dataset:{},textContent:''};
+  const species=[
+    {id:'example-a',common_name:'Example alpha',scientific_name:'Alpha example',image_path:null,knowledge:{}},
+    {id:'example-b',common_name:'Example beta',scientific_name:'Beta example',image_path:null,knowledge:{}},
+  ];
+  const pots=[
+    {id:'a1',species_id:'example-a',nickname:'Pot 10: Twin A',notes:'Private <note>'},
+    {id:'a2',species_id:'example-a',nickname:'Pot 10: Twin B'},
+    {id:'a3',species_id:'example-a',nickname:'Pot 3: Alpha'},
+    {id:'b1',species_id:'example-b',nickname:'Pot 3: Beta'},
+    {id:'c1',species_id:'example-b',nickname:'An unnumbered tray'},
+  ];
+  const listeners=new Map();
+  let owner=true;
+  const source={from(table){
+    const rows=table==='plant_species'?species:table==='plants'?pots:[];
+    const q={select(){return q},eq(){return q},order(){return q},is(){return q},limit(){return q},in(){return q},
+      then(resolve){return Promise.resolve({data:[...rows],error:null}).then(resolve)}};
+    return q;
+  },auth:{onAuthStateChange:()=>{}}};
+  const sensor={id:'demo_pot_3',name:'Pot 3: Synthetic shared sensor',current:{value:58}};
+  const notAssigned={id:'other_sensor',name:'Other room',current:{value:99}};
+  globalThis.window={
+    addEventListener:(name,fn)=>listeners.set(name,fn),
+    roggySupabase:source,
+    roggyGetSession:async()=>({data:{session:{user:{id:'demo-owner'}}}}),
+    roggyLights:{allowed:()=>owner},
+    roggyLivePlantSensorSummaries:()=>[sensor,notAssigned],
+  };
+  globalThis.document={getElementById:id=>id==='plantsShelf'?shelf:id==='plantsStatus'?status:id==='numberedPlantPots'?root:null};
+  try{
+    await import('../../plants.js?numbered-pots=synthetic');
+    assert.equal(await window.renderPlantsPage(),true);
+    assert.equal(root.hidden,false);
+    assert.match(root.innerHTML,/2 pots · 4 plants/);
+    assert.match(root.innerHTML,/<h4>Pot 3<\/h4>.*Alpha.*Beta.*<h4>Pot 10<\/h4>.*Twin A.*Twin B/s);
+    assert.equal((root.innerHTML.match(/58.0% raw moisture/g)||[]).length,1);
+    assert.doesNotMatch(root.innerHTML,/99|unnumbered tray|<note>/);
+    assert.match(root.innerHTML,/Private &lt;note&gt;/);
+    assert.doesNotMatch(shelf.innerHTML,/<img src=""/);
+    assert.match(shelf.innerHTML,/No photo/);
+    owner=false;listeners.get('roggy-auth')({detail:{signedIn:false}});
+    assert.equal(root.innerHTML,'');
+    assert.equal(root.hidden,true);
+    await window.renderPlantsPage();
+    assert.equal(root.innerHTML,'');
+  } finally{delete globalThis.window; delete globalThis.document;}
+});
