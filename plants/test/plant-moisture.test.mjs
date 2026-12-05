@@ -101,7 +101,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<div id="homeTranscriptHost"[^>]*>.*<section id="homeLiveMoisture"[^>]*hidden><\/section>\s*<\/main>/s);
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=3"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=4"/g).length,1);
   assert.match(css,/--moisture-threshold:#b22130/);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--moisture-threshold\)/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
@@ -109,8 +109,8 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=3"/);
-  assert.match(sw,/"plant-moisture.css\?v=3"/);
+  assert.match(sw,/"plant-moisture.js\?v=4"/);
+  assert.match(sw,/"plant-moisture.css\?v=4"/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -142,7 +142,7 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     assert.notEqual(plants.innerHTML,devices.innerHTML);
     assert.doesNotMatch(plants.innerHTML,/Battery:|Manufacturer specs|Check soil before watering/);
     assert.match(home.innerHTML,/id="homeLiveMoistureTitle">Soil moisture/);
-    assert.ok(home.innerHTML.endsWith(plants.innerHTML));
+    assert.equal(home.innerHTML.split('</h3>').at(-1).replaceAll('homeLiveMoisture-', 'soil-'),plants.innerHTML);
     assert.match(devices.innerHTML,/Battery: 98%/);
     assert.match(homeClimate.innerHTML,/69.8 °F/);
     assert.match(homeClimate.innerHTML,/48% RH/);
@@ -300,9 +300,9 @@ test('compact soil graph has no inline metadata or pot number; dialog contains o
   const compact=compactMoistureMarkup(view), popup=moistureDetailsMarkup(view), device=cardMarkup(view);
   assert.match(compact,/aria-haspopup="dialog"/);
   assert.match(compact,/<strong>Example shared plants<\/strong>/);
-  assert.match(compact,/plant-moisture-compact-value">0%/);
-  assert.match(compact,/class="plant-moisture-threshold"/);
-  assert.match(compact,/4d ago.*Now/);
+  assert.match(compact,/plant-moisture-compact-value">0<span class="soil-slide-unit">%/);
+  assert.match(compact,/class="plant-moisture-threshold soil-slide-threshold"/);
+  assert.match(compact,/4 days ago.*Now/);
   assert.doesNotMatch(compact,/Pot 12|Battery|Living Room|10-minute intervals|Example basis|Check soil before watering/);
   assert.match(popup,/<h2 id="soilMoistureDialogTitle">Example shared plants<\/h2>/);
   assert.match(popup,/<form method="dialog">/);
@@ -311,4 +311,60 @@ test('compact soil graph has no inline metadata or pot number; dialog contains o
   assert.match(device,/<h3>Example shared plants<\/h3>/);
   assert.match(device,/Living Room · Pot 12/);
   assert.match(device,/Battery: 100%/);
+});
+
+test('presentation plots preserve real gaps, sparse points, distinct gradients and threshold semantics',()=>{
+  const render=(input,key='home-0')=>compactMoistureMarkup(moistureView(input,now),0,key);
+  const split=render({...fixture,name:'Pot 9: Example',events:[{at:at(-1),kind:'sensor_moved'}]});
+  assert.equal((split.match(/<polyline/g)||[]).length,1);
+  assert.equal((split.match(/<polygon/g)||[]).length,1);
+  assert.equal((split.match(/soil-slide-halo/g)||[]).length,1);
+  assert.match(split,/data gaps shown.*provisional watering check line 30%.*probe moved 1 time/);
+  assert.doesNotMatch(split,/<text|Pot 9|3d ago/);
+  assert.match(split,/url\(#soil-fade-home-0-0\)/);
+  assert.match(render(fixture,'plants-0'),/id="soil-fade-plants-0-0"/);
+  const sparse=render({...fixture,current:null,samples:[{at:at(-4),moisture:62}]});
+  assert.match(sparse,/data-coverage="single".*last known 62%/);
+  assert.doesNotMatch(sparse,/<polyline|<polygon/);
+  const empty=render({...fixture,current:null,samples:[]});
+  assert.match(empty,/data-coverage="empty".*no soil reading yet/);
+  assert.doesNotMatch(empty,/<polyline|<polygon|soil-slide-end/);
+});
+
+test('initial transient retry stays quiet, retained data becomes stale, and sign-out cancels retry',async()=>{
+  const listeners=new Map();
+  const requests=[];
+  const home={id:'homeLiveMoisture',hidden:true,innerHTML:'',closest(){return this.hidden?{}:null},replaceChildren(){this.innerHTML=''}};
+  let owner=true;
+  globalThis.document={hidden:false,getElementById:id=>id===home.id?home:null,addEventListener:()=>{}};
+  globalThis.window={addEventListener:(type,fn)=>listeners.set(type,fn),roggyLights:{allowed:()=>owner,fetch:(path,options)=>new Promise((resolve,reject)=>requests.push({options,resolve,reject}))}};
+  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+  try{
+    await import('../../plant-moisture.js?retry=synthetic');
+    const t=Date.now(), sensor={id:'fresh',name:'Synthetic live',placementAt:new Date(t-5000).toISOString(),current:{at:new Date(t-1000).toISOString(),moisture:37}};
+    requests[0].reject(Object.assign(new Error('gateway'),{status:503}));
+    await delay(30);
+    assert.match(home.innerHTML,/Loading live soil sensor data/);
+    await delay(675);
+    assert.equal(requests.length,2);
+    requests[1].resolve({success:true,sensors:[sensor]});
+    await delay(20);
+    assert.match(home.innerHTML,/current 37%/);
+    listeners.get('roggy-page')();
+    requests[2].reject(new TypeError('network'));
+    await delay(30);
+    assert.match(home.innerHTML,/last known 37%/);
+    assert.doesNotMatch(home.innerHTML,/unavailable right now/);
+    owner=false;
+    listeners.get('roggy-auth')();
+    await delay(675);
+    assert.equal(home.innerHTML,'');
+    assert.equal(home.hidden,true);
+    assert.equal(requests.length,3);
+    owner=true;listeners.get('roggy-auth')();
+    requests[3].reject(Object.assign(new Error('unauthorized'),{status:401}));
+    await delay(675);
+    assert.equal(requests.length,4);
+    assert.match(home.innerHTML,/unavailable right now/);
+  }finally{owner=false;listeners.get('roggy-auth')?.();delete globalThis.window;delete globalThis.document;}
 });

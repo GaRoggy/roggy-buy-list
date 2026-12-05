@@ -13,16 +13,33 @@ const getTransport = () => window.roggyLights;
 const isOwner = () => Boolean(getTransport()?.allowed?.());
 let cache = null, inFlight = null, generation = 0, interval = null;
 const isVisible = root => !root.closest('[hidden]');
-const viewsOf = () => cache?.sensors?.map(sensor=>moistureView(sensor)).filter(Boolean)||[];
+const viewsOf = () => cache?.sensors?.map(sensor=>moistureView(sensor)).filter(Boolean).map(view=>cache.retained?{...view,stale:true}:view)||[];
 
 function plantTitle(value){
   const match=String(value||'').trim().match(/^pot\s+([1-9]\d{0,2})\s*[:\u2013\u2014-]\s*(.+)$/iu);
   return match?{name:match[2].trim(),pot:match[1]}:{name:String(value||'').trim()||'Soil sensor',pot:null};
 }
 
-export function graphMarkup(view, compact=false) {
+
+export function slideGraphMarkup(view, key='soil-slide') {
+  const x=at=>10+(at-view.left)/WINDOW_MS*460, y=value=>121-value*1.05;
+  const xy=point=>x(point.at).toFixed(2)+','+y(point.value).toFixed(2);
+  const id='soil-fade-'+key;
+  const defs='<defs><linearGradient id="'+id+'" x1="0%" y1="0%" x2="0%" y2="100%"><stop class="soil-slide-color-top" offset="0%"/><stop class="soil-slide-color-base" offset="100%"/></linearGradient></defs>';
+  const rails='<path class="soil-slide-rail" d="M10 16H470 M10 68.5H470 M10 121H470"/>';
+  const threshold=view.threshold===null?'':'<path class="plant-moisture-threshold soil-slide-threshold" d="M10 '+y(view.threshold)+'H470"/>';
+  const areas=view.segments.filter(run=>run.length>1).map(run=>'<polygon fill="url(#'+id+')" points="'+x(run[0].at).toFixed(2)+',121 '+run.map(xy).join(' ')+' '+x(run.at(-1).at).toFixed(2)+',121"/>').join('');
+  const dot=(point,style,r)=>'<circle class="'+style+'" cx="'+x(point.at).toFixed(2)+'" cy="'+y(point.value).toFixed(2)+'" r="'+r+'"/>';
+  const runs=view.segments.map(run=>run.length>1?'<polyline class="plant-moisture-trend soil-slide-trend" points="'+run.map(xy).join(' ')+'"/>':run[0]!==view.current?dot(run[0],'soil-slide-single',3.4):'').join('');
+  const focus=view.history.includes(view.current)?dot(view.current,'soil-slide-halo',8.2)+dot(view.current,'plant-moisture-point soil-slide-end',4.6):'';
+  const moves=view.moveEvents.map(at=>'<circle class="plant-moisture-moved soil-slide-move" cx="'+x(at).toFixed(2)+'" cy="128" r="2.9"/>').join('');
+  const info='Soil moisture, past four days; '+view.history.length+' recorded reading'+(view.history.length===1?'':'s')+(view.incomplete?'; data gaps shown':'')+(view.threshold===null?'':'; '+view.thresholdStatus+' watering check line '+fmtPercent(view.threshold))+(view.moveEvents.length?'; probe moved '+view.moveEvents.length+' time'+(view.moveEvents.length===1?'':'s'):'');
+  return '<svg class="plant-moisture-chart soil-slide-plot" viewBox="0 0 480 136" role="img" aria-label="'+esc(info)+'">'+defs+rails+areas+threshold+runs+focus+moves+'</svg><span class="soil-slide-time" aria-hidden="true"><span>4 days ago</span><span>Now</span></span>';
+}
+
+export function graphMarkup(view) {
   const TIME = 24*60*60*1000, x = at => 43 + (at-view.left)/WINDOW_MS*417, y = value => 143 - value*1.24;
-  const grid = [0,25,50,75,100].map(value=>'<line class="plant-moisture-grid" x1="43" x2="460" y1="'+y(value)+'" y2="'+y(value)+'"/>'+(!compact||value%50===0?'<text x="36" y="'+(y(value)+4)+'" text-anchor="end">'+value+'%</text>':'')).join('');
+  const grid = [0,25,50,75,100].map(value=>'<line class="plant-moisture-grid" x1="43" x2="460" y1="'+y(value)+'" y2="'+y(value)+'"/>'+'<text x="36" y="'+(y(value)+4)+'" text-anchor="end">'+value+'%</text>').join('');
   const labels = ['4d ago','3d ago','2d ago','1d ago','Now'].map((label,index)=>'<text x="'+x(view.left+index*TIME)+'" y="166" text-anchor="'+(index===4?'end':'middle')+'">'+label+'</text>').join('');
   const threshold = view.threshold===null ? '' : '<line class="plant-moisture-threshold" x1="43" x2="460" y1="'+y(view.threshold)+'" y2="'+y(view.threshold)+'" />';
   const movement = view.moveEvents.map(at=>'<circle class="plant-moisture-moved" cx="'+x(at).toFixed(2)+'" cy="151" r="3.6"><title>Probe moved '+esc(tinyTime.format(at))+'</title></circle>').join('');
@@ -52,11 +69,13 @@ export function cardMarkup(view, index=0) {
   return '<article class="plant-moisture-card" data-series="'+index%3+'"><header class="plant-moisture-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+(plant.pot?' · Pot '+plant.pot:'')+'</span><h3>'+esc(plant.name)+'</h3><p>'+esc(battery)+typeNote+batteryTime+'</p>'+rating+'</div><div class="plant-moisture-latest">'+current+'</div></header><figure><figcaption>Soil moisture · last 4 days <small>10-minute intervals</small></figcaption>'+graphMarkup(view)+'<p class="plant-moisture-key-row">'+hint+'</p>'+basis+(empty?'<p class="plant-moisture-note">'+esc(empty)+'</p>':'')+movedNote+'</figure></article>';
 }
 
-export function compactMoistureMarkup(view,index=0){
+export function compactMoistureMarkup(view,index=0,scope='soil'){
   const plant=plantTitle(view.name);
   const value=view.current?fmtPercent(view.current.value):'—';
+  const shown=view.current?esc(pct.format(view.current.value))+'<span class="soil-slide-unit">%</span>':esc(value);
+  const coverage=!view.history.length?'empty':view.history.length===1?'single':'series';
   const readable=view.current?(view.stale?'last known ':'current ')+value:'no soil reading yet';
-  return '<article class="plant-moisture-card plant-moisture-compact" data-series="'+index%3+'"><button type="button" class="plant-moisture-open" aria-label="'+esc(plant.name+', '+readable+'; open soil sensor details')+'" aria-haspopup="dialog" data-moisture-details="'+esc(view.id)+'"><span class="plant-moisture-compact-head"><strong>'+esc(plant.name)+'</strong><span class="plant-moisture-compact-value'+(view.stale?' is-stale':'')+'">'+esc(value)+'</span></span>'+graphMarkup(view,true)+'</button></article>';
+  return '<article class="plant-moisture-card plant-moisture-compact" data-series="'+index%3+'" data-coverage="'+coverage+'"><button type="button" class="plant-moisture-open" aria-label="'+esc(plant.name+', '+readable+'; open soil sensor details')+'" aria-haspopup="dialog" data-moisture-details="'+esc(view.id)+'"><span class="plant-moisture-compact-head"><strong>'+esc(plant.name)+'</strong><span class="plant-moisture-compact-value'+(view.stale?' is-stale':'')+'">'+shown+'</span></span>'+slideGraphMarkup(view,scope+'-'+index)+'</button></article>';
 }
 
 const soilDialog=()=>document.getElementById('soilMoistureDialog');
@@ -132,35 +151,65 @@ function render() {
     const title=root.id==='homeLiveMoisture'?'<h3 class="plant-moisture-sr-only" id="homeLiveMoistureTitle">Soil moisture</h3>':'';
     const focused=document.activeElement,restore=root.contains?.(focused)?focused?.dataset?.moistureDetails:null;
     const renderCard=root.id==='devicesLiveMoisture'?cardMarkup:compactMoistureMarkup;
-    root.innerHTML=title+(views.length?views.map(renderCard).join(''):'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>');
+    root.innerHTML=title+(views.length?views.map((view,index)=>renderCard(view,index,root.id)).join(''):'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>');
     if(restore&&!soilDialog()?.open)[...(root.querySelectorAll?.('[data-moisture-details]')||[])].find(button=>button.dataset.moistureDetails===restore)?.focus({preventScroll:true});
   }
 }
 
+
+const transientMoistureError = error => error?.name==='AbortError'||error?.name==='TimeoutError'||error instanceof TypeError||error?.status===408||error?.status===429||error?.status>=500;
+const canRefresh = () => isOwner()&&!document.hidden&&visibleRoots().some(isVisible);
+function stopMoistureRefresh(){
+  generation++;
+  inFlight?.controller.abort();
+  inFlight?.cancelWait?.();
+  inFlight=null;
+}
 async function refresh() {
-  if(!isOwner()||!visibleRoots().some(root=>!root.closest('section[hidden]'))) return;
-  if(inFlight) return inFlight;
-  const thisGen=generation, transport=getTransport();
-  const work=(async()=>{
-    try{
-      const result=await transport.fetch('/api/plants/moisture',{timeoutMs:8500});
-      if(thisGen===generation&&isOwner()) cache = result?.success===true&&Array.isArray(result.sensors)?{sensors:result.sensors.slice(0,32),environment:result.environment??null}:{failed:true};
-    }catch{
-      if(thisGen===generation&&isOwner()) cache={failed:true};
-    }finally{
-      if(thisGen===generation&&isOwner()){render();window.renderPlantShelfLiveSummary?.();}
+  if(!canRefresh())return;
+  if(inFlight)return inFlight.work;
+  const job={controller:new AbortController(),cancelWait:null,work:null}, thisGen=generation, transport=getTransport();
+  inFlight=job;
+  const current=()=>thisGen===generation&&isOwner()&&!job.controller.signal.aborted;
+  job.work=(async()=>{
+    for(let attempt=0;attempt<2;attempt++){
+      const attemptController=new AbortController();
+      const abort=()=>attemptController.abort();
+      job.controller.signal.addEventListener('abort',abort,{once:true});
+      const timer=setTimeout(abort,8500);
+      try{
+        const result=await transport.fetch('/api/plants/moisture',{timeoutMs:8500,signal:attemptController.signal});
+        if(!current())return;
+        if(result?.success!==true||!Array.isArray(result.sensors))throw new Error('Unexpected soil sensor response');
+        cache={sensors:result.sensors.slice(0,32),environment:result.environment??null};
+        break;
+      }catch(error){
+        if(!current())return;
+        const transient=transientMoistureError(error);
+        cache=error?.status===401||error?.status===403 ? {failed:true} : cache?.sensors ? {...cache,retained:true} : attempt===0&&transient ? null : {failed:true};
+        if(attempt!==0||!transient)break;
+        if(cache?.retained){render();window.renderPlantShelfLiveSummary?.();}
+      }finally{
+        clearTimeout(timer);
+        job.controller.signal.removeEventListener('abort',abort);
+      }
+      await new Promise(resolve=>{
+        const timer=setTimeout(()=>{job.cancelWait=null;resolve();},650);
+        job.cancelWait=()=>{clearTimeout(timer);job.cancelWait=null;resolve();};
+      });
+      if(!current()||!canRefresh())return;
     }
+    if(current()){render();window.renderPlantShelfLiveSummary?.();}
   })();
-  inFlight=work;
-  try{await work;}finally{if(inFlight===work)inFlight=null;}
+  try{await job.work;}finally{if(inFlight===job)inFlight=null;}
 }
 
 function applyView(){
   render();
-  if(isOwner()&&visibleRoots().some(isVisible)){
+  if(canRefresh()){
     refresh();
     if(interval===null)interval=setInterval(()=>{if(!document.hidden)refresh();},5*60*1000);
-  }else if(interval!==null){clearInterval(interval);interval=null;}
+  }else {if(inFlight)stopMoistureRefresh();if(interval!==null){clearInterval(interval);interval=null;}}
 }
 
 if(typeof window!=='undefined'){
@@ -176,11 +225,11 @@ if(typeof window!=='undefined'){
   });
   window.roggyLivePlantSensorSummaries = speciesId => isOwner() ? viewsOf().filter(view=>view.speciesIds.includes(speciesId)) : [];
   window.addEventListener('roggy-auth',()=>{
-    if(!isOwner()){generation++;cache=null;inFlight=null;lastMoistureButton=null;closeMoistureDetails();window.renderPlantShelfLiveSummary?.();}
+    if(!isOwner()){stopMoistureRefresh();cache=null;lastMoistureButton=null;closeMoistureDetails();window.renderPlantShelfLiveSummary?.();}
     applyView();
   });
   window.addEventListener('roggy-page', applyView);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)applyView();});
+  document.addEventListener('visibilitychange',applyView);
   document.getElementById('plantsRefresh')?.addEventListener('click',()=>refresh());
   applyView();
 }
