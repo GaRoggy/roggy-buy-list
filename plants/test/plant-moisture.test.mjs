@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {moistureView, WINDOW_MS} from '../../plant-moisture-model.mjs';
+import {moistureView, WINDOW_MS, SAMPLE_MS} from '../../plant-moisture-model.mjs';
 import {graphMarkup,cardMarkup} from '../../plant-moisture.js';
 
 const now=Date.parse('2026-12-05T04:00:00Z'), at=h=>new Date(now+h*3600000).toISOString();
 const fixture={id:'test_shared_pot',name:'Shared test pot',room:'living_room',placementAt:at(-18),wateringThreshold:30,
   battery:{at:at(-20),percent:100},batteryType:'1 AA',batteryRatedLifeYears:3,samples:[
-    {at:at(-92),moisture:55},{at:at(-19),moisture:0},{at:at(-18),moisture:65},{at:at(-17),moisture:61},
+    {at:at(-92),moisture:55},{at:at(-19),moisture:0},{at:at(-18),moisture:65},{at:at(-17.8),moisture:61},
     {at:at(-10),moisture:80,quality:'suspect'},{at:at(-5),moisture:40},{at:at(-1),moisture:0},
     {at:at(1),moisture:9},{at:'invalid',moisture:34},{at:at(-7),moisture:'30'}],
   current:{at:at(-5),moisture:42}};
@@ -49,6 +49,24 @@ test('explicit unavailable reports separate close samples and never become a fak
   assert.doesNotMatch(graphMarkup(v),/<polyline/);
 });
 
+test('10-minute buckets use actual newest points, skip missing slots, and retain a relocation break within a slot',()=>{
+  const base=Date.parse('2026-12-05T03:00:00Z'), stamp=m=>new Date(base+m*60000).toISOString();
+  const v=moistureView({...fixture,placementAt:stamp(0),current:null,samples:[{at:stamp(1),moisture:70},{at:stamp(8),moisture:65},{at:stamp(9),moisture:43},{at:stamp(17),moisture:41},{at:stamp(36),moisture:38},{at:stamp(37),moisture:37}],events:[{at:stamp(9),kind:'sensor_moved'}]},now);
+  assert.equal(SAMPLE_MS,600000);
+  assert.deepEqual(v.history.map(p=>[p.at,p.value]),[[base+8*60000,65],[base+9*60000,43],[base+17*60000,41],[base+37*60000,37]]);
+  assert.deepEqual(v.segments.map(s=>s.length),[1,2,1]);
+  assert.equal(graphMarkup(v).match(/<circle class="plant-moisture-point/g).length,4);
+});
+
+test('each pot uses its own threshold metadata and untrusted evidence prose is escaped',()=>{
+  const raw=moistureView({...fixture,wateringThreshold:29,wateringThresholdBasis:{status:'provisional',text:'Uncalibrated <note>'}},now);
+  const calibrated=moistureView({...fixture,wateringThreshold:37,wateringThresholdBasis:{status:'calibrated',text:'Observed dry-down'}},now);
+  assert.match(cardMarkup(raw),/29% \(provisional\)/);
+  assert.match(cardMarkup(raw),/Uncalibrated &lt;note&gt;/);
+  assert.match(cardMarkup(calibrated),/37% \(calibrated\)/);
+  assert.match(graphMarkup(calibrated),/calibrated watering check line 37%/);
+});
+
 test('probe movement is marked without classifying it as watering or connecting unlike placements',()=>{
   const v=moistureView({...fixture,current:{at:at(-1),moisture:13.59},samples:[{at:at(-2),moisture:5.77},{at:at(-1),moisture:13.59}],events:[{at:at(-1),kind:'sensor_moved'},{at:at(-1),kind:'sensor_moved'},{at:at(-2),kind:'watering'},{at:at(3),kind:'sensor_moved'}]},now);
   assert.deepEqual(v.history.map(p=>p.value),[5.77,13.59]);
@@ -77,9 +95,10 @@ test('shared pot card shows escaped title, accessible 4d graph, red provisional 
   assert.equal(graph.match(/<polyline/g).length,1);
 });
 
-test('actual site includes one Plants mount, one Devices mount, one shared module and the static PWA wires',async()=>{
+test('actual site includes one Home, one Plants, and one Devices mount, one shared module and the static PWA wires',async()=>{
   const open=path=>readFile(new URL(path,import.meta.url),'utf8');
   const [html,sw,files,css]=await Promise.all([open('../../index.html'),open('../../sw.js'),open('../../scripts/static-files.mjs'),open('../../plant-moisture.css')]);
+  assert.match(html,/<div id="homeTranscriptHost"[^>]*>.*<section id="homeLiveMoisture"[^>]*hidden><\/section>\s*<\/main>/s);
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
   assert.equal(html.match(/src="plant-moisture.js\?v=1"/g).length,1);
@@ -96,9 +115,9 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     return {active,hidden:true,innerHTML:'',replaceChildren(){this.innerHTML='';},
       closest(selector){return !this.active || (selector==='section[hidden]'&&this.hidden) ? {}:null;}};
   }
-  const plants=node(true), devices=node(false);
+  const plants=node(false), devices=node(false), home=Object.assign(node(true),{id:'homeLiveMoisture'});
   globalThis.window={addEventListener:(event,fn)=>listeners.set(event,fn),roggyLights:{allowed:()=>signedIn,fetch:(path,options)=>new Promise(resolve=>requests.push({path,options,resolve}))}};
-  globalThis.document={hidden:false,getElementById:id=>id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:null,addEventListener:()=>{}};
+  globalThis.document={hidden:false,getElementById:id=>id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:id==='homeLiveMoisture'?home:null,addEventListener:()=>{}};
   const drain=()=>new Promise(resolve=>setImmediate(resolve));
   try{
     await import('../../plant-moisture.js?mount=synthetic');
@@ -107,25 +126,64 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     assert.equal(requests.length,1);
     assert.equal(requests[0].path,'/api/plants/moisture');
     const liveNow=Date.now();
+    const soloPothos={...fixture,id:'solo_pothos',name:'Solo Pothos test pot',speciesIds:['pothos'],placementAt:new Date(liveNow-9000).toISOString(),samples:[],current:{at:new Date(liveNow-1000).toISOString(),moisture:43},battery:null};
     const otherSensor={...fixture,id:'other_pot',name:'Separate test pot',speciesIds:['begonia-maculata'],placementAt:new Date(liveNow-9000).toISOString(),samples:[],current:null,battery:null};
-    requests[0].resolve({success:true,sensors:[{...fixture,placementAt:new Date(liveNow-9000).toISOString(),current:{at:new Date(liveNow-1000).toISOString(),moisture:63},battery:{at:new Date(liveNow-1000).toISOString(),percent:98},speciesIds:['pothos','flame-violet']},otherSensor]});
+    requests[0].resolve({success:true,sensors:[{...fixture,placementAt:new Date(liveNow-9000).toISOString(),current:{at:new Date(liveNow-1000).toISOString(),moisture:63},battery:{at:new Date(liveNow-1000).toISOString(),percent:98},speciesIds:['pothos','flame-violet']},otherSensor,soloPothos]});
     await drain();
     assert.equal(plants.innerHTML,devices.innerHTML);
+    assert.match(home.innerHTML,/id="homeLiveMoistureTitle">Soil moisture/);
+    assert.ok(home.innerHTML.endsWith(plants.innerHTML));
     assert.match(plants.innerHTML,/Battery: 98%/);
     assert.match(plants.innerHTML,/63%/);
     assert.match(plants.innerHTML,/Separate test pot/);
     assert.match(plants.innerHTML,/No in-soil reading yet/);
-    assert.equal(window.roggyLivePlantSensorSummary('pothos').id,window.roggyLivePlantSensorSummary('flame-violet').id);
-    assert.equal(window.roggyLivePlantSensorSummary('begonia-maculata').id,'other_pot');
+    assert.match(plants.innerHTML,/Solo Pothos test pot/);
+    assert.equal((plants.innerHTML.match(/<figure>/g)||[]).length,3);
+    assert.deepEqual(window.roggyLivePlantSensorSummaries('pothos').map(v=>v.id),['test_shared_pot','solo_pothos']);
+    assert.deepEqual(window.roggyLivePlantSensorSummaries('flame-violet').map(v=>v.id),['test_shared_pot']);
+    assert.deepEqual(window.roggyLivePlantSensorSummaries('begonia-maculata').map(v=>v.id),['other_pot']);
     listeners.get('roggy-page')();
     signedIn=false; listeners.get('roggy-auth')();
-    assert.ok(plants.hidden&&devices.hidden);
+    assert.ok(home.hidden&&plants.hidden&&devices.hidden);
     requests[1].resolve({success:true,sensors:[fixture]});
     await drain();
     assert.equal(plants.innerHTML,'');
     assert.equal(devices.innerHTML,'');
+    assert.equal(home.innerHTML,'');
+    assert.deepEqual(window.roggyLivePlantSensorSummaries('pothos'),[]);
   } finally {
     signedIn=false;listeners.get('roggy-auth')?.();
     delete globalThis.window;delete globalThis.document;
   }
+});
+
+test('signed-in Plants renderer hides chrysanthemum cards and care lookups without deleting records',async()=>{
+  const shelf={innerHTML:'',addEventListener:()=>{}}, status={dataset:{},textContent:''};
+  const species=[
+    {id:'pothos',common_name:'Pothos',scientific_name:'Epipremnum aureum',image_path:'assets/plants/pothos.jpg',knowledge:{}},
+    {id:'chrysanthemum',common_name:'Chrysanthemum',scientific_name:'Chrysanthemum morifolium',image_path:'assets/plants/chrysanthemum.jpg',knowledge:{}},
+  ];
+  const pots=[{id:'keep_pot',species_id:'pothos',nickname:'Pothos pot'},{id:'hide_pot',species_id:'chrysanthemum',nickname:'Chrysanthemum pot'}];
+  const queries=[];
+  const source={from(table){
+    const rows=table==='plant_species'?species:table==='plants'?pots:[];
+    const q={select(){return q},eq(){return q},order(){return q},is(){return q},limit(){return q},
+      in(column,ids){queries.push([table,column,ids]);return q},then(resolve){return Promise.resolve({data:[...rows],error:null}).then(resolve)}};
+    return q;
+  },auth:{onAuthStateChange:()=>{}}};
+  globalThis.window={roggySupabase:source,roggyGetSession:async()=>({data:{session:{user:{id:'test-owner'}}}}),roggyLivePlantSensorSummaries:()=>[]};
+  globalThis.document={getElementById:id=>id==='plantsShelf'?shelf:id==='plantsStatus'?status:null};
+  try{
+    await import('../../plants.js?visible-catalog=synthetic');
+    assert.equal(await window.renderPlantsPage(),true);
+    assert.match(shelf.innerHTML,/Pothos pot/);
+    assert.doesNotMatch(shelf.innerHTML,/Chrysanthemum|hide_pot/i);
+    assert.equal((shelf.innerHTML.match(/class="plants-shelf-card"/g)||[]).length,1);
+    assert.ok(queries.length>0);
+    assert.ok(queries.every(([,column,ids])=>column!=='plant_id'||!ids.includes('hide_pot')));
+    const context=await window.roggyPlantQuestionContext('What should I know about my plants?');
+    assert.match(context,/Epipremnum aureum/);
+    assert.doesNotMatch(context,/Chrysanthemum|hide_pot/i);
+    assert.equal(pots.length,2);
+  }finally{delete globalThis.window;delete globalThis.document;}
 });

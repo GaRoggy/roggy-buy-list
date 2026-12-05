@@ -21,3 +21,15 @@
 .plant-moisture-key{display:inline-block;flex:0 0 18px;border-top:2px dashed var(--moisture-threshold);transform:translateY(-.18em)}
 @media(max-width:400px){.plant-moisture-card{padding:10px}.plant-moisture-latest{text-align:left}}
 html[data-mode="dark"] .plant-moisture-card{--moisture-threshold:#ff7b88;--moisture-trend:#60d5a0}
+.plant-moisture-home:not([hidden]){grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:14px;margin:18px 0 22px}
+.plant-moisture-home-head{grid-column:1/-1;display:flex;align-items:end;justify-content:space-between;flex-wrap:wrap;gap:5px 16px;padding:2px 2px 0}
+.plant-moisture-home-head h3{font-size:1.23rem;margin:3px 0 0}
+.plant-moisture-home-head>span,.plant-moisture-card figcaption small{color:var(--muted,#655b72);font-weight:550;font-size:.7rem}
+.plant-moisture-card{border-color:color-mix(in srgb,var(--moisture-trend) 30%,transparent);background:linear-gradient(145deg,color-mix(in srgb,var(--surface2,#fff) 94%,var(--moisture-trend)) 0%,var(--surface2,#fff) 58%);box-shadow:0 10px 24px color-mix(in srgb,var(--ink,#201630) 8%,transparent)}
+.plant-moisture-card[data-series="1"]{--moisture-trend:#6550c8}
+.plant-moisture-card[data-series="2"]{--moisture-trend:#16778d}
+html[data-mode="dark"] .plant-moisture-card[data-series="1"]{--moisture-trend:#b7a8ff}
+html[data-mode="dark"] .plant-moisture-card[data-series="2"]{--moisture-trend:#75dce4}
+.plant-moisture-card figcaption{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 8px}
+.plant-moisture-fill{fill:color-mix(in srgb,var(--moisture-trend) 13%,transparent)}
+.plant-moisture-point:not(.plant-moisture-point-current){stroke-width:0}

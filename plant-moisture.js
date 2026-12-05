@@ -1,6 +1,6 @@
 import { moistureView, WINDOW_MS } from './plant-moisture-model.mjs';
 
-const roots = () => [document.getElementById('plantsLiveMoisture'), document.getElementById('devicesLiveMoisture')].filter(Boolean);
+const roots = () => ['homeLiveMoisture','plantsLiveMoisture','devicesLiveMoisture'].map(id=>document.getElementById(id)).filter(Boolean);
 const tinyTime = new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 const pct = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
 const fmtPercent = value => pct.format(value) + '%';
@@ -20,11 +20,16 @@ export function graphMarkup(view) {
   const movement = view.moveEvents.map(at=>'<circle class="plant-moisture-moved" cx="'+x(at).toFixed(2)+'" cy="151" r="3.6"><title>Probe moved '+esc(tinyTime.format(at))+'</title></circle>').join('');
   const movementLabel = view.moveEvents.length ? '; probe moved '+view.moveEvents.length+' time'+(view.moveEvents.length===1?'':'s') : '';
   const segmentStrokes = view.segments.map(segment=>segment.length<2?'':'<polyline class="plant-moisture-trend" points="'+segment.map(point=>x(point.at).toFixed(2)+','+y(point.value).toFixed(2)).join(' ')+'" />').join('');
-  const dots = view.segments.map(segment=>segment.length===1||segment.at(-1)===view.current?'<circle class="plant-moisture-point" cx="'+x(segment.at(-1).at).toFixed(2)+'" cy="'+y(segment.at(-1).value).toFixed(2)+'" r="3.6"/>':'').join('');
-  return '<svg class="plant-moisture-chart" viewBox="0 0 474 178" role="img" aria-label="Soil moisture, past four days; '+view.history.length+' recorded readings'+(view.threshold===null?'':'; provisional watering check line '+fmtPercent(view.threshold))+movementLabel+'">'+grid+labels+threshold +segmentStrokes+dots+movement+'</svg>';
+  const areas = view.segments.map(segment=>{
+    if(segment.length<2)return '';
+    const start = x(segment[0].at).toFixed(2), end = x(segment.at(-1).at).toFixed(2);
+    return '<polygon class="plant-moisture-fill" points="'+start+',143 '+segment.map(point=>x(point.at).toFixed(2)+','+y(point.value).toFixed(2)).join(' ')+' '+end+',143"/>';
+  }).join('');
+  const dots = view.history.map(point=>'<circle class="plant-moisture-point'+(point===view.current?' plant-moisture-point-current':'')+'" cx="'+x(point.at).toFixed(2)+'" cy="'+y(point.value).toFixed(2)+'" r="'+(point===view.current?3.8:2)+'"><title>'+fmtPercent(point.value)+' · '+esc(tinyTime.format(point.at))+'</title></circle>').join('');
+  return '<svg class="plant-moisture-chart" viewBox="0 0 474 178" role="img" aria-label="Soil moisture, past four days; '+view.history.length+' recorded readings'+(view.threshold===null?'':'; '+view.thresholdStatus+' watering check line '+fmtPercent(view.threshold))+movementLabel+'">'+grid+labels+areas+threshold+segmentStrokes+dots+movement+'</svg>';
 }
 
-export function cardMarkup(view) {
+export function cardMarkup(view, index=0) {
   const battery = view.battery ? 'Battery: '+fmtPercent(view.battery.value) : 'Battery: not reported';
   const typeNote = view.batteryType ? ' · '+esc(view.batteryType) : '';
   const rating = view.batteryRatedLifeYears === 3 ? '<p class="plant-moisture-battery-rating">Rated up to 3 years (varies with use) · <a href="https://www.thirdreality.com/products/soil-moisture-sensor-gen2-6-pack" target="_blank" rel="noopener noreferrer">Manufacturer specs</a></p>' : '';
@@ -33,8 +38,9 @@ export function cardMarkup(view) {
   const empty = view.history.length===0 ? 'The graph will fill as this sensor reports.' : (view.incomplete ? 'Blank areas have no recorded readings.' : '');
   const movedAt=view.moveEvents.at(-1);
   const movedNote=movedAt===undefined?'':'<p class="plant-moisture-note plant-moisture-event"><span aria-hidden="true"></span>Probe moved <time datetime="'+new Date(movedAt).toISOString()+'">'+esc(tinyTime.format(movedAt))+'</time>.</p>';
-  const hint = view.threshold===null ? 'No watering line is configured.' : '<span class="plant-moisture-key" aria-hidden="true"></span>Check soil before watering · '+fmtPercent(view.threshold)+' (provisional).';
-  return '<article class="plant-moisture-card"><header class="plant-moisture-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+'</span><h3>'+esc(view.name)+'</h3><p>'+esc(battery)+typeNote+batteryTime+'</p>'+rating+'</div><div class="plant-moisture-latest">'+current+'</div></header><figure><figcaption>Soil moisture · last 4 days</figcaption>'+graphMarkup(view)+'<p class="plant-moisture-key-row">'+hint+'</p>'+(empty?'<p class="plant-moisture-note">'+esc(empty)+'</p>':'')+movedNote+'</figure></article>';
+  const hint = view.threshold===null ? 'No watering line is configured.' : '<span class="plant-moisture-key" aria-hidden="true"></span>Check soil before watering · '+fmtPercent(view.threshold)+' ('+view.thresholdStatus+').';
+  const basis = view.threshold!==null&&view.thresholdBasis ? '<p class="plant-moisture-note plant-moisture-basis">'+esc(view.thresholdBasis)+'</p>' : '';
+  return '<article class="plant-moisture-card" data-series="'+index%3+'"><header class="plant-moisture-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+'</span><h3>'+esc(view.name)+'</h3><p>'+esc(battery)+typeNote+batteryTime+'</p>'+rating+'</div><div class="plant-moisture-latest">'+current+'</div></header><figure><figcaption>Soil moisture · last 4 days <small>10-minute intervals</small></figcaption>'+graphMarkup(view)+'<p class="plant-moisture-key-row">'+hint+'</p>'+basis+(empty?'<p class="plant-moisture-note">'+esc(empty)+'</p>':'')+movedNote+'</figure></article>';
 }
 
 function render() {
@@ -42,7 +48,8 @@ function render() {
   for(const root of roots()){
     root.hidden = !visible;
     if(!visible){root.replaceChildren();continue;}
-    root.innerHTML = views.length ? views.map(cardMarkup).join('') : '<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>';
+    const title = root.id==='homeLiveMoisture' ? '<header class="plant-moisture-home-head"><div><span class="eyebrow">PLANT TRACKING</span><h3 id="homeLiveMoistureTitle">Soil moisture</h3></div><span>4 days · 10-minute intervals</span></header>' : '';
+    root.innerHTML = title+(views.length ? views.map(cardMarkup).join('') : '<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>');
   }
 }
 
@@ -73,7 +80,7 @@ function applyView(){
 }
 
 if(typeof window!=='undefined'){
-  window.roggyLivePlantSensorSummary = speciesId => isOwner() ? viewsOf().find(view=>view.speciesIds.includes(speciesId))||null : null;
+  window.roggyLivePlantSensorSummaries = speciesId => isOwner() ? viewsOf().filter(view=>view.speciesIds.includes(speciesId)) : [];
   window.addEventListener('roggy-auth',()=>{
     if(!isOwner()){generation++;cache=null;inFlight=null;window.renderPlantShelfLiveSummary?.();}
     applyView();
