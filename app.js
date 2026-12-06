@@ -1014,28 +1014,55 @@ function loadLocal(){try{const x=JSON.parse(localStorage.getItem(KEY));if(x?.buy
 function listStatus(value){const normalized=String(value||"").trim().toLowerCase().replace(/\s+/g,"_");return normalized==="bought"?"bought":normalized==="ready_to_buy"?"ready_to_buy":"looking"}
 function listStatusLabel(value){return {looking:"Looking",ready_to_buy:"Ready to Buy",bought:"Bought"}[listStatus(value)]||"Looking"}
 
-async function loadLists(){
-  const {data:rows,error}=await sb.from("list_items").select("*").order("created_at",{ascending:true});
-  if(error){data=loadLocal();showErr(error);renderLists();return}
-  data={buy:[],groceries:[]};
-  for(const r of rows)data[r.list_type].push({id:r.id,item:r.item,category:r.category||"",priority:r.priority||"Need",quantity:r.quantity||"",status:listStatus(r.status),boughtAt:r.bought_at||null,notes:r.notes||"",option1:r.option1||"",price1:r.price1,link1:r.link1||"",option2:r.option2||"",price2:r.price2,link2:r.link2||"",option3:r.option3||"",price3:r.price3,link3:r.link3||"",deleted:!!r.deleted_at,deletedAt:r.deleted_at||null,created:r.created_at});
-  localStorage.setItem(KEY,JSON.stringify(data));renderLists();
+let listSyncInFlight=null,listSyncEpoch=0,listWriteVersion=0,listWrites=0,lastListSyncAt=0;
+function isListPage(){return currentPage==="buy"||currentPage==="groceries"}
+function refreshActiveLists(){
+  if(!smartHomeControlAllowed||document.hidden||!isListPage()||Date.now()-lastListSyncAt<1500)return;
+  void loadLists();
 }
-async function saveItem(x){
+function loadLists(){
+  if(!smartHomeControlAllowed||listWrites||pendingListCompletions.size)return Promise.resolve();
+  if(listSyncInFlight)return listSyncInFlight;
+  lastListSyncAt=Date.now();
+  const epoch=listSyncEpoch,revision=listWriteVersion;
+  const current=()=>smartHomeControlAllowed&&epoch===listSyncEpoch&&revision===listWriteVersion&&!listWrites&&!pendingListCompletions.size;
+  const job=Promise.resolve().then(async()=>{
+  let response;
+  try{response=await sb.from("list_items").select("*").order("created_at",{ascending:true})}catch(error){if(current())showErr(error);return}
+  if(!current())return;
+  const {data:rows,error}=response;
+  if(error||!Array.isArray(rows)){showErr(error||new Error("Could not refresh lists."));return}
+  const next={buy:[],groceries:[]};
+  for(const r of rows)if(r?.list_type==="buy"||r?.list_type==="groceries")next[r.list_type].push({id:r.id,item:r.item,category:r.category||"",priority:r.priority||"Need",quantity:r.quantity||"",status:listStatus(r.status),boughtAt:r.bought_at||null,notes:r.notes||"",option1:r.option1||"",price1:r.price1,link1:r.link1||"",option2:r.option2||"",price2:r.price2,link2:r.link2||"",option3:r.option3||"",price3:r.price3,link3:r.link3||"",deleted:!!r.deleted_at,deletedAt:r.deleted_at||null,created:r.created_at});
+  const serialized=JSON.stringify(next),changed=serialized!==JSON.stringify(data);
+  if(changed)data=next;
+  try{localStorage.setItem(KEY,serialized)}catch{}
+  if(changed)renderLists();
+  }).finally(()=>{if(listSyncInFlight===job)listSyncInFlight=null});
+  listSyncInFlight=job;
+  return job;
+}
+function trackListWrite(run){
+  return async x=>{
+    listWriteVersion++;listWrites++;
+    try{return await run(x)}finally{listWriteVersion++;listWrites--}
+  };
+}
+const saveItem=trackListWrite(async x=>{
   x.status=listStatus(x.status);
   x.boughtAt=x.status==="bought"?(x.boughtAt||new Date().toISOString()):null;
   localStorage.setItem(KEY,JSON.stringify(data));
   const {error}=await sb.from("list_items").update({item:x.item,category:x.category||null,priority:x.priority||null,quantity:x.quantity||null,status:x.status,bought_at:x.boughtAt||null,notes:x.notes||null,deleted_at:x.deleted?(x.deletedAt||new Date().toISOString()):null}).eq("id",x.id);
   if(error)throw error;
   await recordActivityEvent({event_id:`website:list_item:${x.id}:updated:${Date.now()}`,event_type:"list_item_updated",category:"list",title:"A list item changed",summary:`${x.item||"List item"} is now ${x.status}.`,importance:.42,related_entity:String(x.id),metadata:{list_type:currentPage,status:x.status}});
-}
-async function insertItem(x){
+});
+const insertItem=trackListWrite(async x=>{
   x.status=listStatus(x.status);
   x.boughtAt=x.status==="bought"?(x.boughtAt||new Date().toISOString()):null;
   const {data:rows,error}=await sb.from("list_items").insert({list_type:currentPage,item:x.item,category:x.category||null,priority:x.priority||null,quantity:x.quantity||null,status:x.status,bought_at:x.boughtAt||null,notes:x.notes||null}).select();
   if(error)throw error;if(rows?.[0])x.id=rows[0].id;localStorage.setItem(KEY,JSON.stringify(data));
   await recordActivityEvent({event_id:`website:list_item:${x.id}:created:${Date.now()}`,event_type:"list_item_created",category:"list",title:"A list item was added",summary:`${x.item||"List item"} was added to the list.`,importance:.44,related_entity:String(x.id),metadata:{list_type:currentPage,status:x.status}});
-}
+});
 
 const pendingListCompletions=new Set();
 async function completeListItem(x,card){
@@ -1586,6 +1613,7 @@ function setPage(page){
  else if(page==="budget"){ $("pageTitle").textContent="Finance";$("pageSubtitle").textContent="Private financial dashboard.";$("addBtn").style.display="none";lockBudget() }
  else if(page==="groceries"){currentView="active";document.querySelectorAll(".sub-tab").forEach(z=>z.classList.toggle("active",z.dataset.view==="active"));renderLists()}
  $("moreToggle").checked=false;
+ refreshActiveLists();
  window.dispatchEvent(new CustomEvent("roggy-page",{detail:{page}}));
 }
 renderPrimaryTabs();
@@ -1648,6 +1676,7 @@ function reminderEnd(x){return x.all_day&&x.end_date?new Date(x.end_date+"T00:00
 function applyAuthSession(session){
  session=isOwnerSession(session)?session:null;
  const hadSession=smartHomeControlAllowed,hasSession=!!session,authIdentityChanged=hadSession!==hasSession;
+ if(authIdentityChanged){listSyncEpoch++;listSyncInFlight=null;lastListSyncAt=0}
  if(!session&&smartHomeStreamAbort)smartHomeStreamAbort.abort();
  if(!session)smartHomeStreamStatus="disconnected";
  if(!session&&smartHomeStreamRetry){clearTimeout(smartHomeStreamRetry);smartHomeStreamRetry=null}
@@ -1691,6 +1720,7 @@ function renderHome(){
 }
 document.addEventListener("visibilitychange",()=>{
  if(document.hidden)return;
+ refreshActiveLists();
  refreshVisibleEmailQueue();
  refreshHomeForCurrentDate();
  if(!smartHomeControlAllowed)return;
@@ -1703,7 +1733,10 @@ document.addEventListener("visibilitychange",()=>{
   refreshFrontDoorFrame().catch(()=>{});
  }
  if(currentPage==="front-door")loadFrontDoorEvents({runCleanup:false}).catch(()=>{});
-});window.addEventListener("focus",()=>{refreshHomeForCurrentDate();refreshVisibleEmailQueue()});
+});window.addEventListener("focus",()=>{refreshActiveLists();refreshHomeForCurrentDate();refreshVisibleEmailQueue()});
+window.addEventListener("pageshow",event=>{if(event.persisted)refreshActiveLists()});
+window.addEventListener("online",refreshActiveLists);
+setInterval(refreshActiveLists,30000);
 function renderImportantEmails(){
  renderEmailQueue("dashboard");
 }
