@@ -247,7 +247,7 @@
 </section>
 <section id="projectDetailPage" hidden><main class="system-main project-detail-main"><button id="projectBackBtn" class="project-back">← Projects</button><div id="projectDetailContent"></div></main></section>
 <section id="routinesPage" hidden><main class="system-main routine-main"><div class="system-intro"><span class="eyebrow">YOUR HOME, ON AUTOPILOT</span><h2>Routines</h2><p>See what happened, what Layne said, and what comes next.</p></div><p id="routinesStatus" class="status" role="status"></p><div id="routinesList" class="routines-list"></div></main></section>
-<section id="devicesPage" hidden><main class="system-main device-main"><div class="system-intro"><span class="eyebrow">SMART HOME</span><h2>Devices</h2><p>Control a whole room or light group. Open a group to fine-tune each bulb.</p></div><section id="deviceRoomSummary" class="device-room-summary"></section><section id="devicesEnvironmentReadings" class="device-environment-readings" aria-label="Temperature and humidity sensor" hidden></section><section id="deviceStatus" class="status"></section><section id="deviceRooms" class="device-rooms"></section><div id="deviceMoistureParking" hidden><section id="devicesLiveMoisture" class="plant-moisture-shelf" aria-label="Living Room soil sensors" hidden></section></div><details class="device-connection-details"><summary>Connection details</summary><section id="deviceDiagnostics" class="device-diagnostics" aria-live="polite"></section></details></main></section>
+<section id="devicesPage" hidden><main class="system-main device-main"><div class="system-intro"><span class="eyebrow">SMART HOME</span><h2>Devices</h2><p>Control a whole room or light group. Open a group to fine-tune each bulb.</p></div><section id="deviceRoomSummary" class="device-room-summary"></section><section id="devicesEnvironmentReadings" class="device-environment-readings" aria-label="Temperature and humidity sensor" hidden></section><section id="deviceStatus" class="status"></section><section id="deviceRooms" class="device-rooms"></section><section id="deviceMoistureParking" class="device-room" aria-labelledby="deviceMoistureFallbackTitle" hidden><div class="device-room-head"><div><span class="eyebrow">ROOM</span><h3 id="deviceMoistureFallbackTitle">Living Room</h3></div></div><section id="devicesLiveMoisture" class="plant-moisture-shelf" aria-label="Living Room soil sensors" hidden></section></section><details class="device-connection-details"><summary>Connection details</summary><section id="deviceDiagnostics" class="device-diagnostics" aria-live="polite"></section></details></main></section>
 <section id="networkPage" hidden>
   <main class="system-main network-main">
     <div class="system-intro"><span class="eyebrow">NETWORK HEALTH</span><h2>Internet</h2><p>A quiet view of the connection you are actually using.</p></div>
@@ -675,7 +675,7 @@
 <script src="laynegarmin-manager.js?v=2"></script>
 <script type="module" src="garmin-dashboard.js?v=2"></script>
 <script type="module" src="plants.js?v=3"></script>
-<script type="module" src="plant-moisture.js?v=7"></script>
+<script type="module" src="plant-moisture.js?v=8"></script>
 <script src="push-notifications.js?v=3"></script>
 <script src="monitor-ui.js?v=53"></script>
 <script src="todos.js?v=67"></script>
