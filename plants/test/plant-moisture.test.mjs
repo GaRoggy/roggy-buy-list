@@ -143,7 +143,7 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     assert.doesNotMatch(plants.innerHTML,/Battery:|Manufacturer specs|Check soil before watering/);
     assert.match(home.innerHTML,/id="homeLiveMoistureTitle">Soil moisture/);
     assert.equal(home.innerHTML.split('</h3>').at(-1).replaceAll('homeLiveMoisture-', 'soil-'),plants.innerHTML);
-    assert.match(devices.innerHTML,/Battery: 98%/);
+    assert.match(devices.innerHTML,/<dt>Battery<\/dt><dd>98%/);
     assert.match(homeClimate.innerHTML,/69.8 °F/);
     assert.match(homeClimate.innerHTML,/48% RH/);
     assert.doesNotMatch(homeClimate.innerHTML,/Test indoor climate|Battery/);
@@ -155,7 +155,10 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     assert.match(plants.innerHTML,/no soil reading yet/);
     assert.match(plants.innerHTML,/Solo Pothos test pot/);
     assert.equal((plants.innerHTML.match(/aria-haspopup="dialog"/g)||[]).length,3);
-    assert.equal((devices.innerHTML.match(/<figure>/g)||[]).length,3);
+    assert.equal((devices.innerHTML.match(/class="device-environment-card"/g)||[]).length,3);
+    assert.match(devices.innerHTML,/Reporting/);
+    assert.match(devices.innerHTML,/Awaiting reading/);
+    assert.doesNotMatch(devices.innerHTML,/<svg|<figure|63%|data-moisture-details/);
     assert.deepEqual(window.roggyLivePlantSensorSummaries('pothos').map(v=>v.id),['test_shared_pot','solo_pothos']);
     assert.deepEqual(window.roggyLivePlantSensorSummaries('flame-violet').map(v=>v.id),['test_shared_pot']);
     assert.deepEqual(window.roggyLivePlantSensorSummaries('begonia-maculata').map(v=>v.id),['other_pot']);
