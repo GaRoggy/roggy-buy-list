@@ -94,7 +94,7 @@ test('shared pot card shows escaped title, accessible 4d graph, red provisional 
   assert.match(graph,/x1="46" x2="462" y1="135.700" y2="135.700"/);
   assert.match(graph,/4d ago.*3d ago.*2d ago.*1d ago.*Now/);
   assert.equal(graph.match(/<polyline/g)?.length||0,0);
-  assert.equal((graph.match(/class="soil-slide-area"/g)||[]).length,1);
+  assert.equal((graph.match(/class="soil-slide-area"/g)||[]).length,0);
 });
 
 test('actual site includes one Home, one Plants, and one Devices mount, one shared module and the static PWA wires',async()=>{
@@ -104,7 +104,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/id="deviceMoistureFallbackTitle">Living Room<\/h3>/);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=9"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=10"/g).length,1);
   assert.match(css,/--soil-coral:#FB7185/);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--soil-threshold-color/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs','soil-timeseries-graph.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
@@ -112,9 +112,10 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=9"/);
-  assert.match(sw,/"plant-moisture.css\?v=7"/);
-  assert.match(sw,/roggy-lists-v121/);
+  assert.match(sw,/"plant-moisture.js\?v=10"/);
+  assert.match(sw,/"plant-moisture.css\?v=8"/);
+  assert.match(sw,/"soil-timeseries-graph.mjs\?v=2"/);
+  assert.match(sw,/roggy-lists-v122/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -342,14 +343,14 @@ test('presentation plots preserve real gaps, sparse points, distinct gradients a
   const render=(input,key='home-0')=>compactMoistureMarkup(moistureView(input,now),0,key);
   const split=render({...fixture,name:'Pot 9: Example',events:[{at:at(-1),kind:'sensor_moved'}]});
   assert.equal((split.match(/class="plant-moisture-trend soil-slide-trend"/g)||[]).length,1);
-  assert.equal((split.match(/class="soil-slide-area"/g)||[]).length,1);
+  assert.equal((split.match(/class="soil-slide-area"/g)||[]).length,0);
   assert.doesNotMatch(split,/soil-slide-pillar|<rect[^>]+height="[\d.]+"[^>]*class="soil-slide/);
   assert.equal((split.match(/class="soil-slide-latest-halo"/g)||[]).length,1);
   assert.match(split,/data gaps shown.*provisional watering check line 30%.*probe moved 1 time/);
   assert.doesNotMatch(split,/Pot 9/);
   assert.match(split,/4d ago.*3d ago.*2d ago.*1d ago.*Now/);
-  assert.match(split,/url\(#soil-area-home-0-0-test_shared_pot\)/);
-  assert.match(render(fixture,'plants-0'),/url\(#soil-area-plants-0-0-test_shared_pot\)/);
+  assert.doesNotMatch(split,/url\(#soil-area-home-0-0-test_shared_pot\)/);
+  assert.doesNotMatch(render(fixture,'plants-0'),/url\(#soil-area-plants-0-0-test_shared_pot\)/);
   const sparse=render({...fixture,current:null,samples:[{at:at(-4),moisture:62}]});
   assert.match(sparse,/data-coverage="single".*last known 62%/);
   assert.doesNotMatch(sparse,/soil-slide-trend/);
@@ -421,6 +422,16 @@ test('dense four-day history renders one closed segment fill and a fixed number 
   assert.equal((html.match(/class="plant-moisture-point soil-slide-end"/g)||[]).length,1);
   assert.equal((html.match(/class="soil-slide-selection-halo"/g)||[]).length,1);
   assert.ok(view.history.length>=570);
+});
+
+test('short gap-separated segments do not render vertical fill columns',()=>{
+  const left=now-WINDOW_MS, points=[{at:left,value:51},{at:left+SAMPLE_MS,value:52}];
+  const view={id:'narrow-segment',left,history:points,segments:[points],threshold:30,thresholdStatus:'provisional',incomplete:true,moveEvents:[]};
+  const compact=renderTimeseriesSvg(view,{key:'narrow-segment'});
+  assert.doesNotMatch(compact,/class="soil-slide-area"/);
+  assert.match(compact,/class="plant-moisture-trend soil-slide-trend"/);
+  const configurable=renderTimeseriesSvg(view,{key:'narrow-segment-fill',minimumAreaWidth:0});
+  assert.match(configurable,/class="soil-slide-area"/);
 });
 
 test('adaptive and fixed axes keep real values and thresholds inside bounded, readable ranges',()=>{

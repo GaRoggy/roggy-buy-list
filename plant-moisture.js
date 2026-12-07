@@ -1,5 +1,5 @@
 import { environmentView, moistureView } from './plant-moisture-model.mjs';
-import { GRAPH_WINDOW_MS, renderTimeseriesSvg, nearestMeasurement, measuredCurve, formatTimeseriesTooltip, TIMESERIES_THEMES } from './soil-timeseries-graph.mjs';
+import { GRAPH_WINDOW_MS, renderTimeseriesSvg, nearestMeasurement, measuredCurve, formatTimeseriesTooltip, TIMESERIES_THEMES } from './soil-timeseries-graph.mjs?v=2';
 
 export { measuredCurve, nearestMeasurement, formatTimeseriesTooltip, renderTimeseriesSvg };
 

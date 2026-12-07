@@ -11,7 +11,7 @@ export const DEFAULT_TIMESERIES_OPTIONS = Object.freeze({
   width: 480, height: 220, windowMs: GRAPH_WINDOW_MS, unit: '%',
   axisMode: 'adaptive', minimumRange: 28, axisPadding: 0.10, tickCount: 5,
   plot: Object.freeze({left: 46, right: 462, top: 30, bottom: 181}),
-  gridOpacity: 0.10, lineWidth: 2.25, glowIntensity: 1, areaOpacity: 0.30,
+  gridOpacity: 0.10, lineWidth: 2.25, glowIntensity: 1, areaOpacity: 0.30, minimumAreaWidth: 16,
   thresholdColor: '#FB7185', thresholdOpacity: 0.78, thresholdLabel: 'Check line'
 });
 
@@ -147,6 +147,7 @@ export function renderTimeseriesSvg(view, options = {}) {
   const y = value => plot.bottom - (bounded(value, axis.min, axis.max) - axis.min) / (axis.max - axis.min || 1) * (plot.bottom - plot.top);
   const format = typeof config.formatValue === 'function' ? config.formatValue : value => Number(value).toLocaleString(undefined, {maximumFractionDigits: 1}) + config.unit;
   const areaOpacity = bounded(Number.isFinite(Number(config.areaOpacity)) ? Number(config.areaOpacity) : (theme.areaOpacity ?? 0.30), 0, 0.5);
+  const minimumAreaWidth = bounded(Number.isFinite(Number(config.minimumAreaWidth)) ? Number(config.minimumAreaWidth) : 16, 0, plot.right - plot.left);
   const glow = bounded(Number(config.glowIntensity) || 0, 0, 2);
   const lineWidth = bounded(Number(config.lineWidth) || 2.25, 1, 4);
   const gridOpacity = bounded(Number.isFinite(Number(config.gridOpacity)) ? Number(config.gridOpacity) : 0.10, 0, 0.3);
@@ -175,8 +176,10 @@ export function renderTimeseriesSvg(view, options = {}) {
     : '';
   const areas = (view.segments || []).map(segment => {
     if (segment.length < 2) return '';
+    const startX = x(segment[0].at), endX = x(segment.at(-1).at);
+    if (endX - startX < minimumAreaWidth) return '';
     const path = measurementPath(segment, x, y);
-    const firstX = fixed(x(segment[0].at)), lastX = fixed(x(segment.at(-1).at)), baseY = fixed(plot.bottom);
+    const firstX = fixed(startX), lastX = fixed(endX), baseY = fixed(plot.bottom);
     return '<path class="soil-slide-area" fill="url(#' + areaId + ')" d="' + path + 'L' + lastX + ' ' + baseY + 'L' + firstX + ' ' + baseY + 'Z"/>';
   }).join('');
 
