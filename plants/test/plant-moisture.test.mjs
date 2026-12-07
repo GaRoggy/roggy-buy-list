@@ -101,7 +101,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<div id="homeTranscriptHost"[^>]*>.*<section id="homeLiveMoisture"[^>]*hidden><\/section>\s*<\/main>/s);
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=6"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=7"/g).length,1);
   assert.match(css,/--moisture-threshold:#b22130/);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--moisture-threshold\)/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
@@ -109,7 +109,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=6"/);
+  assert.match(sw,/"plant-moisture.js\?v=7"/);
   assert.match(sw,/"plant-moisture.css\?v=6"/);
 });
 
@@ -126,7 +126,11 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
   const plants=Object.assign(node(false),{addEventListener:(type,fn)=>plantTriggers.set(type,fn)}), devices=Object.assign(node(false),{id:'devicesLiveMoisture'}), home=Object.assign(node(true),{id:'homeLiveMoisture'});
   const homeClimate=Object.assign(node(true),{id:'homeEnvironmentReadings'}), devicesClimate=Object.assign(node(false),{id:'devicesEnvironmentReadings'});
   globalThis.window={addEventListener:(event,fn)=>listeners.set(event,fn),roggyLights:{allowed:()=>signedIn,fetch:(path,options)=>new Promise(resolve=>requests.push({path,options,resolve}))}};
-  globalThis.document={hidden:false,getElementById:id=>id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:id==='homeLiveMoisture'?home:id==='homeEnvironmentReadings'?homeClimate:id==='devicesEnvironmentReadings'?devicesClimate:id==='soilMoistureDialog'?dialog:null,addEventListener:()=>{}};
+  let living={append(root){root.parentElement=this;}};
+  const roomList={},parking={hidden:true,append(root){root.parentElement=this;}};
+  let notifyRoomChange;
+  globalThis.MutationObserver=class {constructor(cb){notifyRoomChange=cb;} observe(target){assert.equal(target,roomList);}};
+  globalThis.document={hidden:false,getElementById:id=>id==='smart-room-living_room'?living:id==='deviceRooms'?roomList:id==='deviceMoistureParking'?parking:id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:id==='homeLiveMoisture'?home:id==='homeEnvironmentReadings'?homeClimate:id==='devicesEnvironmentReadings'?devicesClimate:id==='soilMoistureDialog'?dialog:null,addEventListener:()=>{}};
   const drain=()=>new Promise(resolve=>setImmediate(resolve));
   try{
     await import('../../plant-moisture.js?mount=synthetic');
@@ -158,6 +162,15 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     assert.equal((devices.innerHTML.match(/class="device-environment-card"/g)||[]).length,3);
     assert.match(devices.innerHTML,/Reporting/);
     assert.match(devices.innerHTML,/Awaiting reading/);
+    assert.equal(devices.parentElement,living);
+    living=null; notifyRoomChange();
+    assert.equal(devices.parentElement,parking);
+    assert.ok(devices.hidden);
+    assert.equal(devices.innerHTML,'');
+    living={append(root){root.parentElement=this;}}; notifyRoomChange();
+    assert.equal(devices.parentElement,living);
+    assert.ok(!devices.hidden);
+    assert.match(devices.innerHTML,/Reporting/);
     assert.doesNotMatch(devices.innerHTML,/<svg|<figure|63%|data-moisture-details/);
     assert.deepEqual(window.roggyLivePlantSensorSummaries('pothos').map(v=>v.id),['test_shared_pot','solo_pothos']);
     assert.deepEqual(window.roggyLivePlantSensorSummaries('flame-violet').map(v=>v.id),['test_shared_pot']);
@@ -218,7 +231,7 @@ test('signed-in Plants renderer hides chrysanthemum cards and care lookups witho
     assert.match(context,/Epipremnum aureum/);
     assert.doesNotMatch(context,/Chrysanthemum|hide_pot/i);
     assert.equal(pots.length,2);
-  }finally{delete globalThis.window;delete globalThis.document;}
+  }finally{delete globalThis.MutationObserver;delete globalThis.window;delete globalThis.document;}
 });
 
 test('owner-only numbered inventory groups physical pots and keeps independently named plants',async()=>{
