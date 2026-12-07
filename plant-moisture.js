@@ -1,4 +1,7 @@
-import { environmentView, moistureView, WINDOW_MS } from './plant-moisture-model.mjs';
+import { environmentView, moistureView } from './plant-moisture-model.mjs';
+import { GRAPH_WINDOW_MS, renderTimeseriesSvg, nearestMeasurement, measuredCurve, formatTimeseriesTooltip, TIMESERIES_THEMES } from './soil-timeseries-graph.mjs';
+
+export { measuredCurve, nearestMeasurement, formatTimeseriesTooltip, renderTimeseriesSvg };
 
 let deviceMoistureMount;
 const deviceMoisture = () => deviceMoistureMount ||= document.getElementById('devicesLiveMoisture');
@@ -21,7 +24,7 @@ const getTransport = () => window.roggyLights;
 const isOwner = () => Boolean(getTransport()?.allowed?.());
 let cache = null, inFlight = null, generation = 0, interval = null;
 const isVisible = root => !root.closest('[hidden]');
-const viewsOf = () => cache?.sensors?.map(sensor=>moistureView(sensor)).filter(Boolean).map(view=>cache.retained?{...view,stale:true}:view)||[];
+const viewsOf = () => cache?.views ? (cache.retained ? cache.views.map(view=>({...view,stale:true})) : cache.views) : [];
 
 function plantTitle(value){
   const match=String(value||'').trim().match(/^pot\s+([1-9]\d{0,2})\s*[:\u2013\u2014-]\s*(.+)$/iu);
@@ -30,55 +33,67 @@ function plantTitle(value){
 
 
 
-/* Limit tangent lengths so every Bezier control stays in its two measured endpoints. */
-export function measuredCurve(points) {
-  if(points.length<2)return '';
-  const slopes=points.slice(1).map(([x,y],i)=>(y-points[i][1])/(x-points[i][0]));
-  const tangents=points.map((_,i)=>{
-    const left=slopes[i-1]??slopes[i],right=slopes[i]??left;
-    if(!Number.isFinite(left)||!Number.isFinite(right)||left*right<=0)return 0;
-    return Math.sign(left)*Math.min(Math.abs(left),Math.abs(right));
-  });
-  const f=n=>n.toFixed(3);
-  return 'M'+points[0].map(f).join(' ')+points.slice(1).map(([x,y],i)=>{
-    const [fromX,fromY]=points[i], step=(x-fromX)/3;
-    return 'C'+[fromX+step,fromY+tangents[i]*step,x-step,y-tangents[i+1]*step,x,y].map(f).join(' ');
-  }).join('');
+export const SOIL_SENSOR_THEME_BY_ID = Object.freeze({
+  pothos_flame_violet: 'violet',
+  solo_pothos: 'indigo',
+  begonia: 'magenta',
+  begonia_maculata: 'magenta'
+});
+export const SOIL_SPECIES_THEME = Object.freeze({
+  'flame-violet': 'violet',
+  'begonia-maculata': 'magenta',
+  pothos: 'indigo'
+});
+
+export function moistureGraphTheme(view, index = 0) {
+  const sensorTheme = SOIL_SENSOR_THEME_BY_ID[view.id];
+  if (sensorTheme) return TIMESERIES_THEMES[sensorTheme];
+  for (const species of view.speciesIds || []) {
+    const theme = SOIL_SPECIES_THEME[species];
+    if (theme) return TIMESERIES_THEMES[theme];
+  }
+  const fallback = ['violet', 'magenta', 'indigo'][index % 3] || 'neutral';
+  return TIMESERIES_THEMES[fallback];
 }
 
-export function slideGraphMarkup(view, key='soil-slide') {
-  const x=at=>10+(at-view.left)/WINDOW_MS*460, y=value=>121-value*1.05, f=n=>n.toFixed(3);
-  const id='soil-fade-'+key;
-  const defs='<defs><linearGradient id="'+id+'" x1="0%" y1="0%" x2="0%" y2="100%"><stop class="soil-slide-color-top" offset="0%"/><stop class="soil-slide-color-base" offset="100%"/></linearGradient></defs>';
-  const rails='<path class="soil-slide-rail" d="M10 121H470"/>';
-  const threshold=view.threshold===null?'':'<path class="plant-moisture-threshold soil-slide-threshold" d="M10 '+y(view.threshold)+'H470"/>';
-  // At most one pillar per time strip; every selected mark is a real measurement.
-  const selected=[...new Map(view.history.map(point=>[Math.min(13,Math.floor((x(point.at)-10)/33)),point])).values()];
-  const pillars=selected.filter(point=>point.value>0).map(point=>'<rect class="soil-slide-pillar" fill="url(#'+id+')" x="'+f(x(point.at)-2.25)+'" y="'+f(y(point.value))+'" width="4.5" height="'+f(121-y(point.value))+'" rx="1.5"/>').join('');
-  const dot=(point,style,r)=>'<circle class="'+style+'" cx="'+f(x(point.at))+'" cy="'+f(y(point.value))+'" r="'+r+'"/>';
-  const runs=view.segments.map(run=>run.length>1?'<path class="plant-moisture-trend soil-slide-trend" d="'+measuredCurve(run.map(point=>[x(point.at),y(point.value)]))+'"/>':run[0]!==view.current?dot(run[0],'soil-slide-single',2.6):'').join('');
-  const anchors=selected.filter(point=>point!==view.current).map(point=>dot(point,'soil-slide-observed',1.55)).join('');
-  const focus=view.history.includes(view.current)?dot(view.current,'soil-slide-halo',5.6)+dot(view.current,'plant-moisture-point soil-slide-end',3.5):'';
-  const moves=view.moveEvents.map(at=>'<circle class="plant-moisture-moved soil-slide-move" cx="'+f(x(at))+'" cy="128" r="2.5"/>').join('');
-  const info='Soil moisture, past four days; '+view.history.length+' recorded reading'+(view.history.length===1?'':'s')+(view.incomplete?'; data gaps shown':'')+(view.threshold===null?'':'; '+view.thresholdStatus+' watering check line '+fmtPercent(view.threshold))+(view.moveEvents.length?'; probe moved '+view.moveEvents.length+' time'+(view.moveEvents.length===1?'':'s'):'');
-  return '<svg class="plant-moisture-chart soil-slide-plot" viewBox="0 0 480 136" role="img" aria-label="'+esc(info)+'">'+defs+rails+pillars+threshold+runs+anchors+focus+moves+'</svg><span class="soil-slide-time" aria-hidden="true"><span>4 days ago</span><span>Now</span></span>';
+export function graphThemeName(view, index = 0) {
+  const sensorTheme = SOIL_SENSOR_THEME_BY_ID[view.id];
+  if (sensorTheme) return sensorTheme;
+  for (const species of view.speciesIds || []) {
+    const theme = SOIL_SPECIES_THEME[species];
+    if (theme) return theme;
+  }
+  return ['violet', 'magenta', 'indigo'][index % 3] || 'neutral';
+}
+
+export function slideGraphMarkup(view, key = 'soil-slide', index = 0) {
+  return renderTimeseriesSvg(view, {
+    key: key + '-' + view.id,
+    theme: moistureGraphTheme(view, index),
+    axisMode: 'adaptive',
+    windowMs: GRAPH_WINDOW_MS,
+    unit: '%',
+    lineWidth: 2.25,
+    glowIntensity: 1,
+    areaOpacity: 0.30,
+    gridOpacity: 0.10
+  });
 }
 
 export function graphMarkup(view) {
-  const TIME = 24*60*60*1000, x = at => 43 + (at-view.left)/WINDOW_MS*417, y = value => 143 - value*1.24;
-  const grid = [0,25,50,75,100].map(value=>'<line class="plant-moisture-grid" x1="43" x2="460" y1="'+y(value)+'" y2="'+y(value)+'"/>'+'<text x="36" y="'+(y(value)+4)+'" text-anchor="end">'+value+'%</text>').join('');
-  const labels = ['4d ago','3d ago','2d ago','1d ago','Now'].map((label,index)=>'<text x="'+x(view.left+index*TIME)+'" y="166" text-anchor="'+(index===4?'end':'middle')+'">'+label+'</text>').join('');
-  const threshold = view.threshold===null ? '' : '<line class="plant-moisture-threshold" x1="43" x2="460" y1="'+y(view.threshold)+'" y2="'+y(view.threshold)+'" />';
-  const movement = view.moveEvents.map(at=>'<circle class="plant-moisture-moved" cx="'+x(at).toFixed(2)+'" cy="151" r="3.6"><title>Probe moved '+esc(tinyTime.format(at))+'</title></circle>').join('');
-  const movementLabel = view.moveEvents.length ? '; probe moved '+view.moveEvents.length+' time'+(view.moveEvents.length===1?'':'s') : '';
-  const segmentStrokes = view.segments.map(segment=>segment.length<2?'':'<polyline class="plant-moisture-trend" points="'+segment.map(point=>x(point.at).toFixed(2)+','+y(point.value).toFixed(2)).join(' ')+'" />').join('');
-  const areas = view.segments.map(segment=>{
-    if(segment.length<2)return '';
-    const start = x(segment[0].at).toFixed(2), end = x(segment.at(-1).at).toFixed(2);
-    return '<polygon class="plant-moisture-fill" points="'+start+',143 '+segment.map(point=>x(point.at).toFixed(2)+','+y(point.value).toFixed(2)).join(' ')+' '+end+',143"/>';
-  }).join('');
-  const dots = view.history.map(point=>'<circle class="plant-moisture-point'+(point===view.current?' plant-moisture-point-current':'')+'" cx="'+x(point.at).toFixed(2)+'" cy="'+y(point.value).toFixed(2)+'" r="'+(point===view.current?3.8:2)+'"><title>'+fmtPercent(point.value)+' · '+esc(tinyTime.format(point.at))+'</title></circle>').join('');
-  return '<svg class="plant-moisture-chart" viewBox="0 0 474 178" role="img" aria-label="Soil moisture, past four days; '+view.history.length+' recorded reading'+(view.history.length===1?'':'s')+(view.threshold===null?'':'; '+view.thresholdStatus+' watering check line '+fmtPercent(view.threshold))+movementLabel+'">'+grid+labels+areas+threshold+segmentStrokes+dots+movement+'</svg>';
+  const accessible = 'Soil moisture, past four days; ' + view.history.length + ' recorded reading' +
+    (view.history.length === 1 ? '' : 's') + (view.incomplete ? '; data gaps shown' : '') +
+    (view.threshold === null ? '' : '; ' + view.thresholdStatus + ' watering check line ' + fmtPercent(view.threshold));
+  return renderTimeseriesSvg(view, {
+    key: 'details-' + view.id,
+    theme: moistureGraphTheme(view, 0),
+    axisMode: 'fixed',
+    axisRange: [0, 100],
+    windowMs: GRAPH_WINDOW_MS,
+    unit: '%',
+    accessibleLabel: accessible,
+    thresholdLabel: 'Watering check'
+  });
 }
 
 export function cardMarkup(view, index=0) {
@@ -105,13 +120,32 @@ export function moistureDeviceStatusMarkup(view){
   return '<article class="device-environment-card"><header class="device-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+' · Soil sensor</span><h3>'+esc(plant.name)+'</h3></div><span class="device-status-badge '+tone+'">'+status+'</span></header><dl><div><dt>Battery</dt><dd>'+esc(battery)+'</dd></div><div><dt>Last reading</dt><dd>'+last+'</dd></div></dl></article>';
 }
 
-export function compactMoistureMarkup(view,index=0,scope='soil'){
-  const plant=plantTitle(view.name);
-  const value=view.current?fmtPercent(view.current.value):'—';
-  const shown=view.current?esc(pct.format(view.current.value))+'<span class="soil-slide-unit">%</span>':esc(value);
-  const coverage=!view.history.length?'empty':view.history.length===1?'single':'series';
-  const readable=view.current?(view.stale?'last known ':'current ')+value:'no soil reading yet';
-  return '<article class="plant-moisture-card plant-moisture-compact" data-series="'+index%3+'" data-coverage="'+coverage+'"><button type="button" class="plant-moisture-open" aria-label="'+esc(plant.name+', '+readable+'; open soil sensor details')+'" aria-haspopup="dialog" data-moisture-details="'+esc(view.id)+'"><span class="plant-moisture-compact-head"><strong>'+esc(plant.name)+'</strong><span class="plant-moisture-compact-value'+(view.stale?' is-stale':'')+'">'+shown+'</span></span>'+slideGraphMarkup(view,scope+'-'+index)+'</button></article>';
+export function compactMoistureMarkup(view, index = 0, scope = 'soil', animate = false) {
+  const plant = plantTitle(view.name);
+  const value = view.current ? esc(pct.format(view.current.value)) + '<span class="soil-slide-unit">%</span>' : '—';
+  const coverage = !view.history.length ? 'empty' : view.history.length === 1 ? 'single' : 'series';
+  const readable = view.current ? (view.stale ? 'last known ' : 'current ') + fmtPercent(view.current.value) : 'no soil reading yet';
+  const status = !view.current ? 'No soil reading yet' : view.unavailable ? 'Sensor unavailable · last known' : view.stale ? 'Last known reading' : 'Latest reading';
+  const update = view.current ? ' · ' + tinyTime.format(view.current.at) : '';
+  const check = view.threshold === null
+    ? '<span class="soil-slide-threshold-note">No watering check line configured</span>'
+    : '<span class="soil-slide-threshold-note"><span>Watering check</span><strong>' + fmtPercent(view.threshold) + '</strong><small>' + esc(view.thresholdStatus) + '</small></span>';
+  const historyNote = !view.history.length ? 'Waiting for readings' : view.incomplete ? 'History gaps shown' : 'Four-day history';
+  const moveNote = view.moveEvents.length ? ' · Probe moved ' + view.moveEvents.length + (view.moveEvents.length === 1 ? ' time' : ' times') : '';
+  const accessible = 'Soil moisture for ' + plant.name + '; ' + readable + update + '; use left and right arrow keys to inspect recorded measurements';
+  const graphKey = scope + '-' + index;
+  return '<article class="plant-moisture-card plant-moisture-compact' + (animate ? ' soil-slide-enter' : '') + '" data-series="' + index % 3 + '" data-theme="' + esc(graphThemeName(view, index)) + '" data-coverage="' + coverage + '">' +
+    '<button type="button" class="plant-moisture-open soil-slide-detail-button" aria-label="' + esc(plant.name + ', ' + readable + update + '; open soil sensor details') + '" aria-haspopup="dialog" data-moisture-details="' + esc(view.id) + '">' +
+      '<span class="soil-slide-heading"><strong>' + esc(plant.name) + '</strong><span class="plant-moisture-compact-value' + (view.stale ? ' is-stale' : '') + '">' + value + '</span></span>' +
+      '<span class="soil-slide-reading-state">' + esc(status + update) + '</span>' +
+    '</button>' +
+    '<div class="soil-slide-plot-wrap" role="group" tabindex="0" data-soil-graph="' + esc(view.id) + '" data-graph-key="' + esc(graphKey) + '" aria-label="' + esc(accessible) + '" aria-keyshortcuts="ArrowLeft ArrowRight Home End">' +
+      slideGraphMarkup(view, graphKey, index) +
+      '<div class="soil-slide-tooltip" role="tooltip" hidden></div>' +
+      '<span class="plant-moisture-sr-only" data-soil-live aria-live="polite"></span>' +
+    '</div>' +
+    '<footer class="soil-slide-footer">' + check + '<span class="soil-slide-coverage">' + esc(historyNote + moveNote) + '</span></footer>' +
+  '</article>';
 }
 
 const soilDialog=()=>document.getElementById('soilMoistureDialog');
@@ -133,6 +167,118 @@ export function moistureDetailsMarkup(view){
   const basis=view.threshold!==null&&view.thresholdBasis?'<p class="soil-moisture-dialog-note">'+esc(view.thresholdBasis)+'</p>':'';
   const gaps=!view.history.length?'The graph will fill as this sensor reports.':view.incomplete?'Blank areas have no recorded readings.':'';
   return '<div class="soil-moisture-dialog-body"><div class="soil-moisture-dialog-header"><div><span class="eyebrow">SOIL SENSOR</span><h2 id="soilMoistureDialogTitle">'+esc(plant.name)+'</h2></div><form method="dialog"><button type="submit" aria-label="Close soil sensor details" autofocus>×</button></form></div><dl>'+details.map(([key,value])=>'<div><dt>'+key+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+basis+(gaps?'<p class="soil-moisture-dialog-note">'+esc(gaps)+'</p>':'')+'</div>';
+}
+
+const tooltipDate = new Intl.DateTimeFormat(undefined, {weekday:'short',month:'short',day:'numeric'});
+const tooltipTime = new Intl.DateTimeFormat(undefined, {hour:'numeric',minute:'2-digit'});
+const exactPct = new Intl.NumberFormat(undefined, {maximumFractionDigits:20});
+const graphPointerFrames = new WeakMap();
+
+function graphView(graph){return viewsOf().find(view=>view.id===graph.dataset.soilGraph)||null;}
+function boundedGraph(value,min,max){return Math.max(min,Math.min(max,value));}
+
+function clearGraphSelection(graph){
+  graph.querySelector('.soil-slide-selection')?.setAttribute('hidden','');
+  const tooltip=graph.querySelector('.soil-slide-tooltip');
+  if(tooltip){tooltip.hidden=true;tooltip.replaceChildren();}
+  const live=graph.querySelector('[data-soil-live]');if(live)live.textContent='';
+  delete graph.dataset.selectedIndex;delete graph.dataset.interaction;
+}
+
+function showGraphMeasurement(graph,view,point,source){
+  if(!point){clearGraphSelection(graph);return;}
+  const pointIndex=view.history.indexOf(point);
+  if(graph.dataset.selectedIndex===String(pointIndex)&&graph.dataset.interaction===source)return;
+  const svg=graph.querySelector('svg'),selection=svg?.querySelector('.soil-slide-selection'),tooltip=graph.querySelector('.soil-slide-tooltip');
+  if(!svg||!selection||!tooltip)return;
+  const axisMin=Number(svg.dataset.axisMin),axisMax=Number(svg.dataset.axisMax),width=Number(svg.viewBox?.baseVal?.width)||480,height=Number(svg.viewBox?.baseVal?.height)||220;
+  const left=Number(svg.dataset.plotLeft),right=Number(svg.dataset.plotRight),top=Number(svg.dataset.plotTop),bottom=Number(svg.dataset.plotBottom);
+  const x=left+(point.at-view.left)/Number(svg.dataset.windowMs)*(right-left);
+  const y=bottom-(point.value-axisMin)/(axisMax-axisMin||1)*(bottom-top);
+  const line=selection.querySelector('.soil-slide-crosshair'),halo=selection.querySelector('.soil-slide-selection-halo'),marker=selection.querySelector('.soil-slide-selection-point');
+  line?.setAttribute('x1',String(x));line?.setAttribute('x2',String(x));
+  halo?.setAttribute('cx',String(x));halo?.setAttribute('cy',String(y));marker?.setAttribute('cx',String(x));marker?.setAttribute('cy',String(y));
+  selection.removeAttribute('hidden');
+  const measurement=formatTimeseriesTooltip(point,{label:plantTitle(view.name).name,unit:'%',formatValue:value=>exactPct.format(value)+'%',dateFormatter:tooltipDate,timeFormatter:tooltipTime});
+  const plant=measurement.label,delta=view.threshold===null?null:Math.abs(point.value-view.threshold);
+  const relation=view.threshold===null?'':point.value===view.threshold?'At the watering check line':exactPct.format(delta)+' percentage points '+(point.value>view.threshold?'above':'below')+' the watering check line';
+  tooltip.innerHTML='<strong>'+esc(plant)+'</strong><span class="soil-slide-tooltip-value">'+esc(measurement.value)+'</span><span>'+esc(measurement.date)+' · '+esc(measurement.time)+'</span>'+
+    (view.threshold===null?'':'<span class="soil-slide-tooltip-threshold">'+esc(relation)+' · '+esc(fmtPercent(view.threshold))+' ('+esc(view.thresholdStatus)+')</span>');
+  tooltip.hidden=false;graph.dataset.interaction=source;graph.dataset.selectedIndex=String(pointIndex);
+  const svgRect=svg.getBoundingClientRect(),graphRect=graph.getBoundingClientRect();
+  const xPixel=svgRect.left-graphRect.left+x/width*svgRect.width,yPixel=svgRect.top-graphRect.top+y/height*svgRect.height;
+  const tipWidth=tooltip.offsetWidth||Math.min(240,graph.clientWidth-12),tipHeight=tooltip.offsetHeight||64;
+  const tipLeft=boundedGraph(xPixel-tipWidth/2,6,Math.max(6,graph.clientWidth-tipWidth-6));
+  let tipTop=yPixel-tipHeight-10;if(tipTop<6)tipTop=yPixel+10;
+  tooltip.style.left=tipLeft+'px';tooltip.style.top=boundedGraph(tipTop,6,Math.max(6,graph.clientHeight-tipHeight-6))+'px';
+  if(source==='keyboard'){
+    const live=graph.querySelector('[data-soil-live]');
+    if(live)live.textContent=plant+', '+measurement.value+', '+measurement.date+' at '+measurement.time+(relation?', '+relation:'');
+  }
+}
+
+function graphFromEvent(event,root){const graph=event.target.closest?.('[data-soil-graph]');return graph&&root.contains(graph)?graph:null;}
+function graphTimestamp(event,graph){
+  const svg=graph.querySelector('svg'),rect=svg?.getBoundingClientRect(),view=graphView(graph);
+  if(!svg||!rect?.width||!view?.history.length)return null;
+  const svgX=(event.clientX-rect.left)/rect.width*(Number(svg.viewBox?.baseVal?.width)||480);
+  return view.left+(svgX-Number(svg.dataset.plotLeft))/(Number(svg.dataset.plotRight)-Number(svg.dataset.plotLeft))*Number(svg.dataset.windowMs);
+}
+function graphPointerMove(event,root){
+  const graph=graphFromEvent(event,root);if(!graph||event.pointerType==='touch')return;
+  graph.dataset.pointerX=String(event.clientX);graph.dataset.pointerInside='true';
+  if(graphPointerFrames.has(graph))return;
+  const schedule=globalThis.requestAnimationFrame||((callback)=>setTimeout(callback,16));
+  const frame=schedule(()=>{
+    graphPointerFrames.delete(graph);
+    if(graph.dataset.pointerInside!=='true'||!graph.isConnected)return;
+    const view=graphView(graph),timestamp=graphTimestamp({clientX:Number(graph.dataset.pointerX)},graph);
+    if(view&&timestamp!==null)showGraphMeasurement(graph,view,nearestMeasurement(view,timestamp),'pointer');
+  });
+  graphPointerFrames.set(graph,frame);
+}
+function graphPointerOut(event,root){
+  const graph=graphFromEvent(event,root);
+  if(graph&&!graph.contains(event.relatedTarget)){graph.dataset.pointerInside='false';if(graph.dataset.interaction==='pointer')clearGraphSelection(graph);}
+}
+function graphPointerDown(event,root){
+  if(event.pointerType!=='touch')return;
+  const graph=graphFromEvent(event,root),view=graph&&graphView(graph),timestamp=graph&&graphTimestamp(event,graph);
+  if(!graph||!view||timestamp===null)return;
+  graph.dataset.interaction='touch';graph.focus({preventScroll:true});
+  showGraphMeasurement(graph,view,nearestMeasurement(view,timestamp),'touch');
+}
+function graphKeyDown(event,root){
+  const graph=graphFromEvent(event,root);if(!graph)return;
+  const view=graphView(graph);if(!view?.history.length)return;
+  let index=Number(graph.dataset.selectedIndex);if(!Number.isFinite(index))index=view.history.length-1;
+  if(event.key==='Escape'){clearGraphSelection(graph);return;}
+  if(event.key==='ArrowLeft')index=Math.max(0,index-1);
+  else if(event.key==='ArrowRight')index=Math.min(view.history.length-1,index+1);
+  else if(event.key==='Home')index=0;
+  else if(event.key==='End')index=view.history.length-1;
+  else return;
+  event.preventDefault();showGraphMeasurement(graph,view,view.history[index],'keyboard');
+}
+function graphFocusIn(event,root){
+  const graph=graphFromEvent(event,root);if(!graph||graph.dataset.interaction==='touch')return;
+  const view=graphView(graph);if(view?.history.length)showGraphMeasurement(graph,view,view.history.at(-1),'keyboard');
+}
+function graphFocusOut(event,root){const graph=graphFromEvent(event,root);if(graph&&!graph.contains(event.relatedTarget))clearGraphSelection(graph);}
+function installGraphInteractions(root){
+  root.addEventListener?.('pointermove',event=>graphPointerMove(event,root));
+  root.addEventListener?.('pointerout',event=>graphPointerOut(event,root));
+  root.addEventListener?.('pointerdown',event=>graphPointerDown(event,root));
+  root.addEventListener?.('keydown',event=>graphKeyDown(event,root));
+  root.addEventListener?.('focusin',event=>graphFocusIn(event,root));
+  root.addEventListener?.('focusout',event=>graphFocusOut(event,root));
+}
+
+function loadingMarkup(){
+  return '<p class="plant-moisture-note soil-slide-loading-status" role="status">Loading live soil sensor data…</p>'+
+    '<div class="soil-slide-skeleton-grid" aria-hidden="true">'+Array.from({length:3},()=>
+      '<article class="plant-moisture-card plant-moisture-compact soil-slide-skeleton"><div class="soil-slide-skeleton-heading"><i></i><i></i></div><div class="soil-slide-skeleton-plot"><span></span></div><div class="soil-slide-skeleton-footer"><i></i><i></i></div></article>'
+    ).join('')+'</div>';
 }
 
 function openMoistureDetails(event,root){
@@ -194,7 +340,9 @@ function render() {
     const isDeviceRoom=root.id==='devicesLiveMoisture';
     const roomViews=isDeviceRoom?views.filter(view=>view.room==='living_room'):views;
     const renderCard=isDeviceRoom?moistureDeviceStatusMarkup:compactMoistureMarkup;
-    root.innerHTML=title+(roomViews.length?roomViews.map((view,index)=>renderCard(view,index,root.id)).join(''):'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>');
+    const animate=roomViews.length>0&&!root.dataset?.soilGraphsReady;
+    root.innerHTML=title+(roomViews.length?roomViews.map((view,index)=>isDeviceRoom?renderCard(view,index,root.id):renderCard(view,index,root.id,animate)).join(''):!cache?.failed&&!cache?loadingMarkup():'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':'No live soil sensors are reporting.')+'</p>');
+    if(roomViews.length&&!isDeviceRoom&&root.dataset)root.dataset.soilGraphsReady='true';
     if(restore&&!soilDialog()?.open)[...(root.querySelectorAll?.('[data-moisture-details]')||[])].find(button=>button.dataset.moistureDetails===restore)?.focus({preventScroll:true});
   }
 }
@@ -224,7 +372,8 @@ async function refresh() {
         const result=await transport.fetch('/api/plants/moisture',{timeoutMs:8500,signal:attemptController.signal});
         if(!current())return;
         if(result?.success!==true||!Array.isArray(result.sensors))throw new Error('Unexpected soil sensor response');
-        cache={sensors:result.sensors.slice(0,32),environment:result.environment??null};
+        const sensors=result.sensors.slice(0,32), refreshedAt=Date.now();
+        cache={sensors,views:sensors.map(sensor=>moistureView(sensor,refreshedAt)).filter(Boolean),environment:result.environment??null};
         break;
       }catch(error){
         if(!current())return;
@@ -256,7 +405,10 @@ function applyView(){
 }
 
 if(typeof window!=='undefined'){
-  for(const root of roots())root.addEventListener?.('click',event=>openMoistureDetails(event,root));
+  for(const root of roots()){
+    root.addEventListener?.('click',event=>openMoistureDetails(event,root));
+    installGraphInteractions(root);
+  }
   const dialog=soilDialog();
   dialog?.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
   dialog?.addEventListener('close',()=>{

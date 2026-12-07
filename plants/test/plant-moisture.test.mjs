@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {environmentView, moistureView, WINDOW_MS, SAMPLE_MS} from '../../plant-moisture-model.mjs';
-import {measuredCurve,graphMarkup,cardMarkup,compactMoistureMarkup,moistureDetailsMarkup,climateHomeMarkup,climateDevicesMarkup} from '../../plant-moisture.js';
+import {measuredCurve,nearestMeasurement,formatTimeseriesTooltip,graphMarkup,cardMarkup,compactMoistureMarkup,moistureDetailsMarkup,climateHomeMarkup,climateDevicesMarkup} from '../../plant-moisture.js';
+import {adaptiveAxis,renderTimeseriesSvg,TIMESERIES_THEMES} from '../../soil-timeseries-graph.mjs';
 
 const now=Date.parse('2026-12-05T04:00:00Z'), at=h=>new Date(now+h*3600000).toISOString();
 const fixture={id:'test_shared_pot',name:'Shared test pot',room:'living_room',placementAt:at(-18),wateringThreshold:30,
@@ -55,7 +56,7 @@ test('10-minute buckets use actual newest points, skip missing slots, and retain
   assert.equal(SAMPLE_MS,600000);
   assert.deepEqual(v.history.map(p=>[p.at,p.value]),[[base+8*60000,65],[base+9*60000,43],[base+17*60000,41],[base+37*60000,37]]);
   assert.deepEqual(v.segments.map(s=>s.length),[1,2,1]);
-  assert.equal(graphMarkup(v).match(/<circle class="plant-moisture-point/g).length,4);
+  assert.equal(graphMarkup(v).match(/<circle class="plant-moisture-point/g).length,1);
 });
 
 test('each pot uses its own threshold metadata and untrusted evidence prose is escaped',()=>{
@@ -74,7 +75,7 @@ test('probe movement is marked without classifying it as watering or connecting 
   assert.deepEqual(v.moveEvents,[Date.parse(at(-1))]);
   const html=cardMarkup(v);
   assert.match(html,/Probe moved <time/);
-  assert.match(html,/class="plant-moisture-moved"/);
+  assert.match(html,/class="plant-moisture-moved soil-slide-move"/);
   assert.match(html,/probe moved 1 time/);
   assert.doesNotMatch(html,/watered|watering event|<polyline/);
 });
@@ -90,9 +91,10 @@ test('shared pot card shows escaped title, accessible 4d graph, red provisional 
   assert.doesNotMatch(html,/remaining life|years remaining/);
   assert.match(html,/Check soil before watering · 30% \(provisional\)/);
   assert.match(graph,/role="img"/);
-  assert.match(graph,/x1="43" x2="460" y1="105.8" y2="105.8"/);
+  assert.match(graph,/x1="46" x2="462" y1="135.700" y2="135.700"/);
   assert.match(graph,/4d ago.*3d ago.*2d ago.*1d ago.*Now/);
-  assert.equal(graph.match(/<polyline/g).length,1);
+  assert.equal(graph.match(/<polyline/g)?.length||0,0);
+  assert.equal((graph.match(/class="soil-slide-area"/g)||[]).length,1);
 });
 
 test('actual site includes one Home, one Plants, and one Devices mount, one shared module and the static PWA wires',async()=>{
@@ -102,16 +104,17 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/id="deviceMoistureFallbackTitle">Living Room<\/h3>/);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=8"/g).length,1);
-  assert.match(css,/--moisture-threshold:#b22130/);
-  assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--moisture-threshold\)/);
-  for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
+  assert.equal(html.match(/src="plant-moisture.js\?v=9"/g).length,1);
+  assert.match(css,/--soil-coral:#FB7185/);
+  assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--soil-threshold-color/);
+  for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs','soil-timeseries-graph.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
   assert.doesNotMatch(html,/test_shared_pot/);
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=8"/);
-  assert.match(sw,/"plant-moisture.css\?v=6"/);
+  assert.match(sw,/"plant-moisture.js\?v=9"/);
+  assert.match(sw,/"plant-moisture.css\?v=7"/);
+  assert.match(sw,/roggy-lists-v121/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -321,7 +324,10 @@ test('compact soil graph has no inline metadata or pot number; dialog contains o
   assert.match(compact,/<strong>Example shared plants<\/strong>/);
   assert.match(compact,/plant-moisture-compact-value">0<span class="soil-slide-unit">%/);
   assert.match(compact,/class="plant-moisture-threshold soil-slide-threshold"/);
-  assert.match(compact,/4 days ago.*Now/);
+  assert.match(compact,/4d ago.*3d ago.*2d ago.*1d ago.*Now/);
+  assert.match(compact,/role="group" tabindex="0" data-soil-graph/);
+  assert.match(compact,/class="soil-slide-tooltip" role="tooltip"/);
+  assert.match(compact,/class="plant-moisture-open[^>]*>[\s\S]*?<\/button><div class="soil-slide-plot-wrap"/);
   assert.doesNotMatch(compact,/Pot 12|Battery|Living Room|10-minute intervals|Example basis|Check soil before watering/);
   assert.match(popup,/<h2 id="soilMoistureDialogTitle">Example shared plants<\/h2>/);
   assert.match(popup,/<form method="dialog">/);
@@ -336,12 +342,14 @@ test('presentation plots preserve real gaps, sparse points, distinct gradients a
   const render=(input,key='home-0')=>compactMoistureMarkup(moistureView(input,now),0,key);
   const split=render({...fixture,name:'Pot 9: Example',events:[{at:at(-1),kind:'sensor_moved'}]});
   assert.equal((split.match(/class="plant-moisture-trend soil-slide-trend"/g)||[]).length,1);
-  assert.ok(split.includes('class="soil-slide-pillar"'));
-  assert.equal((split.match(/soil-slide-halo/g)||[]).length,1);
+  assert.equal((split.match(/class="soil-slide-area"/g)||[]).length,1);
+  assert.doesNotMatch(split,/soil-slide-pillar|<rect[^>]+height="[\d.]+"[^>]*class="soil-slide/);
+  assert.equal((split.match(/class="soil-slide-latest-halo"/g)||[]).length,1);
   assert.match(split,/data gaps shown.*provisional watering check line 30%.*probe moved 1 time/);
-  assert.doesNotMatch(split,/<text|Pot 9|3d ago/);
-  assert.match(split,/url\(#soil-fade-home-0-0\)/);
-  assert.match(render(fixture,'plants-0'),/id="soil-fade-plants-0-0"/);
+  assert.doesNotMatch(split,/Pot 9/);
+  assert.match(split,/4d ago.*3d ago.*2d ago.*1d ago.*Now/);
+  assert.match(split,/url\(#soil-area-home-0-0-test_shared_pot\)/);
+  assert.match(render(fixture,'plants-0'),/url\(#soil-area-plants-0-0-test_shared_pot\)/);
   const sparse=render({...fixture,current:null,samples:[{at:at(-4),moisture:62}]});
   assert.match(sparse,/data-coverage="single".*last known 62%/);
   assert.doesNotMatch(sparse,/soil-slide-trend/);
@@ -402,14 +410,57 @@ test('monotone trend hits every actual observation without overshooting a local 
   });
 });
 
-test('dense real observations use at most 14 thin pillars at measured samples and one curve per run',()=>{
+test('dense four-day history renders one closed segment fill and a fixed number of stroke layers',()=>{
   const samples=Array.from({length:574},(_,i)=>({at:new Date(now-(574-i)*SAMPLE_MS).toISOString(),moisture:(i*3)%92+3}));
   const view=moistureView({...fixture,placementAt:at(-96),current:null,samples},now);
   const html=compactMoistureMarkup(view);
-  const pillars=[...html.matchAll(/class="soil-slide-pillar"[^>]* x="([\d.]+)" y="([\d.]+)"/g)];
-  assert.equal(pillars.length,14);
+  assert.doesNotMatch(html,/soil-slide-pillar/);
+  assert.equal((html.match(/class="soil-slide-area"/g)||[]).length,1);
   assert.equal((html.match(/class="plant-moisture-trend soil-slide-trend"/g)||[]).length,1);
-  for(const [,x,y] of pillars){
-    assert.ok(view.history.some(p=>Math.abs((10+(p.at-view.left)/WINDOW_MS*460-2.25)-Number(x))<.001&&Math.abs((121-p.value*1.05)-Number(y))<.001));
-  }
+  assert.equal((html.match(/class="soil-slide-glow soil-slide-/g)||[]).length,3);
+  assert.equal((html.match(/class="plant-moisture-point soil-slide-end"/g)||[]).length,1);
+  assert.equal((html.match(/class="soil-slide-selection-halo"/g)||[]).length,1);
+  assert.ok(view.history.length>=570);
+});
+
+test('adaptive and fixed axes keep real values and thresholds inside bounded, readable ranges',()=>{
+  const history=[{value:49},{value:51},{value:53}];
+  const adaptive=adaptiveAxis(history,44);
+  assert.ok(adaptive.min>=0&&adaptive.max<=100);
+  assert.ok(adaptive.max-adaptive.min>=28);
+  assert.ok(adaptive.min<=44&&adaptive.max>=53);
+  assert.ok(adaptive.ticks.length>=4&&adaptive.ticks.length<=6);
+  const fixed=adaptiveAxis(history,44,{axisMode:'fixed'});
+  assert.deepEqual([fixed.min,fixed.max], [0,100]);
+  assert.deepEqual(fixed.ticks,[0,25,50,75,100]);
+  assert.deepEqual([adaptiveAxis(history,44,{axisRange:[20,80]}).min,adaptiveAxis(history,44,{axisRange:[20,80]}).max],[20,80]);
+  assert.deepEqual([adaptiveAxis([{value:0},{value:100}],50).min,adaptiveAxis([{value:0},{value:100}],50).max],[0,100]);
+});
+
+test('time placement follows actual timestamps and the tooltip lookup returns an original sample',()=>{
+  const left=now-WINDOW_MS;
+  const points=[{at:left,value:41},{at:left+WINDOW_MS*.37,value:52.75},{at:left+WINDOW_MS,value:63}];
+  const view={id:'position-test',left,history:points,segments:[points],threshold:35,thresholdStatus:'provisional',incomplete:true,moveEvents:[]};
+  const html=renderTimeseriesSvg(view,{key:'time-check',theme:TIMESERIES_THEMES.violet,axisMode:'fixed',accessibleLabel:'test graph'});
+  assert.match(html,/M46\.000 /);
+  assert.match(html,/C[\d. -]+462\.000 /);
+  assert.match(html,/class="soil-slide-area"/);
+  assert.strictEqual(nearestMeasurement(view,left+WINDOW_MS*.40),points[1]);
+  assert.strictEqual(nearestMeasurement(view,left+WINDOW_MS*1.2),points[2]);
+  assert.strictEqual(nearestMeasurement(view,left-WINDOW_MS),points[0]);
+  const tooltip=formatTimeseriesTooltip(points[1],{label:'Test sensor',unit:'%',formatValue:value=>value+'%',dateFormatter:{format:()=> 'Dec 5'},timeFormatter:{format:()=> '9:10 AM'}});
+  assert.deepEqual(tooltip,{label:'Test sensor',value:'52.75%',date:'Dec 5',time:'9:10 AM',at:points[1].at});
+});
+
+test('sensor theme mapping, gradient stops, and chart configuration are reusable',()=>{
+  const render=(id,speciesIds=[],index=0)=>compactMoistureMarkup(moistureView({...fixture,id,speciesIds},now),index,'theme-test');
+  assert.match(render('pothos_flame_violet'),/data-theme="violet"/);
+  assert.match(render('sensor_begonia',['begonia-maculata']),/data-theme="magenta"/);
+  assert.match(render('solo_pothos'),/data-theme="indigo"/);
+  const custom=renderTimeseriesSvg({...moistureView(fixture,now),id:'custom'}, {key:'custom',theme:TIMESERIES_THEMES.magenta,areaOpacity:.22,areaStops:[{offset:0,color:'#FFE0FF',opacity:.5},{offset:100,color:'#9333EA',opacity:0}],strokeStops:[{offset:0,color:'#D946EF'},{offset:100,color:'#818CF8'}],lineWidth:2.5,gridOpacity:.08,gridColor:'#778899',thresholdColor:'#F87171',thresholdLabel:'Watering'});
+  assert.match(custom,/stop-color="#D946EF"/);
+  assert.match(custom,/stop-color="#FFE0FF" stop-opacity="0\.110"/);
+  assert.match(custom,/--soil-line-width:2\.5px/);
+  assert.match(custom,/--soil-grid-color:#778899/);
+  assert.match(custom,/Watering · 30%/);
 });
