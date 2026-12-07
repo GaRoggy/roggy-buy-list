@@ -101,7 +101,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<div id="homeTranscriptHost"[^>]*>.*<section id="homeLiveMoisture"[^>]*hidden><\/section>\s*<\/main>/s);
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=5"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=6"/g).length,1);
   assert.match(css,/--moisture-threshold:#b22130/);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--moisture-threshold\)/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
@@ -109,7 +109,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=5"/);
+  assert.match(sw,/"plant-moisture.js\?v=6"/);
   assert.match(sw,/"plant-moisture.css\?v=6"/);
 });
 
