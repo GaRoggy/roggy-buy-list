@@ -27,6 +27,9 @@ test('Layne questions shelf is owner-scoped, asynchronous, bounded and connected
   assert.match(app,/data-open-questions-confirmations/);
   assert.match(script,/session\.user\?\.id\s*!==\s*window\.ROGGY_OWNER_USER_ID/);
   assert.match(script,/category=\$\{encodeURIComponent\(category\)\}/);
+  assert.match(script,/Object\.prototype\.hasOwnProperty\.call\(summary, key\)/,
+    'missing runtime metrics are reported as unavailable instead of zero');
+  assert.match(script,/Unavailable in the running LocalAgent diagnostics response/);
   assert.match(script,/item\.category === 'technical' \? 'Technical learning'/);
   assert.match(script,/Operational evidence Layne used/);
   assert.match(script,/Environmental investigation and uncertainty/);

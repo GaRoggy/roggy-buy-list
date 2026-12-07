@@ -99,26 +99,28 @@ function updateCounts(next = {}) {
 }
 function renderActiveLearningDiagnostics(data) {
   const summary = data?.summary || {};
+  const metric = (key, fallback = 'Unavailable') =>
+    Object.prototype.hasOwnProperty.call(summary, key) ? summary[key] : fallback;
   const host = $('activeLearningMetrics');
   if (!host) return;
   const values = [
-    ['Evaluated', summary.interactions_evaluated ?? 0],
-    ['Retained interactions', summary.retained_interactions ?? 0],
-    ['Wake-authorized turns', summary.retained_wake_authorized_interactions ?? 0],
-    ['Questions generated', summary.questions_generated ?? 0],
-    ['Speech dispatch accepted', summary.questions_delivered ?? 0],
-    ['Generated today', summary.generated_today ?? 0],
-    ['Delivered today', summary.delivered_today ?? 0],
-    ['Delivery attempts', summary.delivery_attempts ?? 0],
+    ['Evaluated', metric('interactions_evaluated')],
+    ['Retained interactions', metric('retained_interactions')],
+    ['Wake-authorized turns', metric('retained_wake_authorized_interactions')],
+    ['Questions generated', metric('questions_generated')],
+    ['Speech dispatch accepted', metric('questions_delivered')],
+    ['Generated today', metric('generated_today')],
+    ['Delivered today', metric('delivered_today')],
+    ['Delivery attempts', metric('delivery_attempts')],
     ['Dispatch success', summary.delivery_success_rate == null ? '—' : Math.round(summary.delivery_success_rate * 100) + '%'],
     ['Answer rate', summary.answer_rate_of_delivered == null ? '—' : Math.round(summary.answer_rate_of_delivered * 100) + '%'],
-    ['Awaiting speech', summary.questions_awaiting_delivery ?? 0],
-    ['Awaiting answer', summary.questions_awaiting_answer ?? 0],
-    ['Answered', summary.answered ?? 0],
-    ['Internally rejected', summary.questions_rejected_internally ?? 0],
-    ['Uncertainties resolved', summary.uncertainties_resolved ?? 0],
-    ['Validated improvements', summary.validated_improvements ?? 0],
-    ['Average per interaction', summary.average_questions_per_evaluated_interaction ?? 0],
+    ['Awaiting speech', metric('questions_awaiting_delivery')],
+    ['Awaiting answer', metric('questions_awaiting_answer')],
+    ['Answered', metric('answered')],
+    ['Internally rejected', metric('questions_rejected_internally')],
+    ['Uncertainties resolved', metric('uncertainties_resolved')],
+    ['Validated improvements', metric('validated_improvements')],
+    ['Average per interaction', metric('average_questions_per_evaluated_interaction')],
     ['Selector time (avg ms)', summary.active_learning_evaluation_ms?.average ?? '—'],
     ['Repeated misunderstandings', summary.repeated_misunderstanding_measurement &&
       summary.repeated_misunderstanding_measurement !== 'not_yet_available' ? 'Available' : 'Not measured'],
@@ -151,17 +153,22 @@ function renderActiveLearningDiagnostics(data) {
       daily.append(node('h4', 'Question activity by day'), table);
     }
   }
-  const worker = data?.learning_worker_diagnostics || {};
+  const workerAvailable = !!data?.learning_worker_diagnostics &&
+    typeof data.learning_worker_diagnostics === 'object';
+  const worker = workerAvailable ? data.learning_worker_diagnostics : {};
   const workerStatus = Object.entries(worker.job_status_counts || {})
-    .map(([status, count]) => status + ': ' + count).join(' · ') || 'No learning jobs recorded';
+    .map(([status, count]) => status + ': ' + count).join(' · ') ||
+    (workerAvailable ? 'No learning jobs recorded' : 'Unavailable in the running LocalAgent diagnostics response');
   const workerErrors = Object.entries(worker.failed_jobs_by_error_code || {})
     .map(([code, count]) => code + ': ' + count).join(' · ');
   const operational = $('activeLearningOperational');
   if (operational) {
-    const rejected = (data?.rejections_by_reason || []).slice(0, 5)
-      .map(item => item.reason + ': ' + item.count).join(' · ');
-    const blocked = (data?.delivery_suppression_reasons || []).slice(0, 5)
-      .map(item => item.reason + ': ' + item.count).join(' · ');
+    const rejected = Array.isArray(data?.rejections_by_reason)
+      ? data.rejections_by_reason.slice(0, 5).map(item => item.reason + ': ' + item.count).join(' · ')
+      : 'Unavailable in the running LocalAgent diagnostics response';
+    const blocked = Array.isArray(data?.delivery_suppression_reasons)
+      ? data.delivery_suppression_reasons.slice(0, 5).map(item => item.reason + ': ' + item.count).join(' · ')
+      : 'Unavailable in the running LocalAgent diagnostics response';
     operational.replaceChildren(
       node('p', 'Evaluator: ' + (data?.diagnostic?.status || 'unknown') + ' · ' +
         (data?.diagnostic?.message || 'No diagnostic message.'), 'question-history-meta'),
