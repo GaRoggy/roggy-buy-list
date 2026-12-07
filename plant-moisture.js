@@ -1,6 +1,14 @@
 import { environmentView, moistureView, WINDOW_MS } from './plant-moisture-model.mjs';
 
-const roots = () => ['homeLiveMoisture','plantsLiveMoisture','devicesLiveMoisture'].map(id=>document.getElementById(id)).filter(Boolean);
+let deviceMoistureMount;
+const deviceMoisture = () => deviceMoistureMount ||= document.getElementById('devicesLiveMoisture');
+const livingRoom = () => document.getElementById('smart-room-living_room');
+const deviceMoistureParent = () => livingRoom() || document.getElementById('deviceMoistureParking');
+const roots = () => [document.getElementById('homeLiveMoisture'),document.getElementById('plantsLiveMoisture'),deviceMoisture()].filter(Boolean);
+function placeDeviceMoisture(){
+  const root=deviceMoisture(), parent=deviceMoistureParent();
+  if(root&&parent&&root.parentElement!==parent)parent.append(root);
+}
 const environmentRoots = () => ['homeEnvironmentReadings','devicesEnvironmentReadings'].map(id=>document.getElementById(id)).filter(Boolean);
 const visibleRoots = () => [...roots(),...environmentRoots()];
 const temperatureNumber = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
@@ -172,14 +180,18 @@ function renderEnvironment(owner){
 
 function render() {
   const visible = isOwner(), views = visible ? viewsOf() : [];
+  placeDeviceMoisture();
   renderEnvironment(visible);
   for(const root of roots()){
-    root.hidden = !visible;
-    if(!visible){root.replaceChildren();continue;}
+    const roomReady=root.id!=='devicesLiveMoisture'||Boolean(livingRoom());
+    root.hidden = !visible||!roomReady;
+    if(root.hidden){root.replaceChildren();continue;}
     const title=root.id==='homeLiveMoisture'?'<h3 class="plant-moisture-sr-only" id="homeLiveMoistureTitle">Soil moisture</h3>':'';
     const focused=document.activeElement,restore=root.contains?.(focused)?focused?.dataset?.moistureDetails:null;
-    const renderCard=root.id==='devicesLiveMoisture'?moistureDeviceStatusMarkup:compactMoistureMarkup;
-    root.innerHTML=title+(views.length?views.map((view,index)=>renderCard(view,index,root.id)).join(''):'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>');
+    const isDeviceRoom=root.id==='devicesLiveMoisture';
+    const roomViews=isDeviceRoom?views.filter(view=>view.room==='living_room'):views;
+    const renderCard=isDeviceRoom?moistureDeviceStatusMarkup:compactMoistureMarkup;
+    root.innerHTML=title+(roomViews.length?roomViews.map((view,index)=>renderCard(view,index,root.id)).join(''):'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>');
     if(restore&&!soilDialog()?.open)[...(root.querySelectorAll?.('[data-moisture-details]')||[])].find(button=>button.dataset.moistureDetails===restore)?.focus({preventScroll:true});
   }
 }
@@ -257,6 +269,13 @@ if(typeof window!=='undefined'){
     applyView();
   });
   window.addEventListener('roggy-page', applyView);
+  const roomList=document.getElementById('deviceRooms');
+  if(roomList&&typeof MutationObserver!=='undefined'){
+    new MutationObserver(()=>{
+      const mount=deviceMoisture();
+      if(mount&&mount.parentElement!==deviceMoistureParent())render();
+    }).observe(roomList,{childList:true});
+  }
   document.addEventListener('visibilitychange',applyView);
   document.getElementById('plantsRefresh')?.addEventListener('click',()=>refresh());
   applyView();
