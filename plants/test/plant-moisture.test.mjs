@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {environmentView, moistureView, WINDOW_MS, SAMPLE_MS} from '../../plant-moisture-model.mjs';
-import {measuredCurve,nearestMeasurement,formatTimeseriesTooltip,graphMarkup,cardMarkup,compactMoistureMarkup,moistureDetailsMarkup,climateHomeMarkup,climateDevicesMarkup} from '../../plant-moisture.js';
+import {measuredCurve,nearestMeasurement,formatTimeseriesTooltip,graphMarkup,cardMarkup,compactMoistureMarkup,moistureDetailsMarkup,climateHomeMarkup,climateDevicesMarkup,moistureGraphTheme,graphThemeName} from '../../plant-moisture.js';
 import {adaptiveAxis,renderTimeseriesSvg,TIMESERIES_THEMES} from '../../soil-timeseries-graph.mjs';
 
 const now=Date.parse('2026-12-05T04:00:00Z'), at=h=>new Date(now+h*3600000).toISOString();
@@ -97,6 +97,19 @@ test('shared pot card shows escaped title, accessible 4d graph, red provisional 
   assert.equal((graph.match(/class="soil-slide-area"/g)||[]).length,0);
 });
 
+test('sensor identities use stable adaptive graph roles and CSS-token gradient stops',()=>{
+  assert.equal(graphThemeName({id:'pothos_flame_violet'},0),'primary');
+  assert.equal(graphThemeName({id:'solo_pothos'},1),'secondary');
+  assert.equal(graphThemeName({id:'begonia_maculata'},0),'tertiary');
+  const unknown={id:'sensor_future_4',name:'Future sensor'};
+  assert.equal(graphThemeName(unknown,0),graphThemeName(unknown,2));
+  assert.ok(moistureGraphTheme(unknown).role);
+  const html=cardMarkup(moistureView({...fixture,id:'pothos_flame_violet'},now));
+  assert.match(html,/data-theme="primary"/);
+  assert.match(html,/stop-color="var\(--chart-primary-gradient-start,/);
+  assert.match(html,/stop-color="var\(--chart-primary-area,/);
+});
+
 test('actual site includes one Home, one Plants, and one Devices mount, one shared module and the static PWA wires',async()=>{
   const open=path=>readFile(new URL(path,import.meta.url),'utf8');
   const [html,sw,files,css]=await Promise.all([open('../../index.html'),open('../../sw.js'),open('../../scripts/static-files.mjs'),open('../../plant-moisture.css')]);
@@ -104,18 +117,22 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<section id="devicesPage"[^>]*>.*<section id="devicesLiveMoisture"[^>]*hidden/s);
   assert.match(html,/id="deviceMoistureFallbackTitle">Living Room<\/h3>/);
   assert.match(html,/<section id="plantsPage"[^>]*>.*<section id="plantsLiveMoisture"[^>]*hidden/s);
-  assert.equal(html.match(/src="plant-moisture.js\?v=10"/g).length,1);
-  assert.match(css,/--soil-coral:#FB7185/);
+  assert.equal(html.match(/src="visualization-theme.js\?v=1"/g).length,1);
+  assert.ok(html.indexOf('visualization-theme.js')<html.indexOf('styles.css'));
+  assert.equal(html.match(/href="plant-moisture.css\?v=10"/g).length,1);
+  assert.equal(html.match(/href="lighting.css\?v=2"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=11"/g).length,1);
+  assert.match(css,/--soil-coral:var\(--status-watering,#FB7185\)/i);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--soil-threshold-color/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs','soil-timeseries-graph.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
   assert.doesNotMatch(html,/test_shared_pot/);
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=10"/);
-  assert.match(sw,/"plant-moisture.css\?v=9"/);
-  assert.match(sw,/"soil-timeseries-graph.mjs\?v=2"/);
-  assert.match(sw,/roggy-lists-v125/);
+  assert.match(sw,/"plant-moisture.js\?v=11"/);
+  assert.match(sw,/"plant-moisture.css\?v=10"/);
+  assert.match(sw,/"soil-timeseries-graph.mjs\?v=3"/);
+  assert.match(sw,/roggy-lists-v126/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -452,7 +469,7 @@ test('time placement follows actual timestamps and the tooltip lookup returns an
   const left=now-WINDOW_MS;
   const points=[{at:left,value:41},{at:left+WINDOW_MS*.37,value:52.75},{at:left+WINDOW_MS,value:63}];
   const view={id:'position-test',left,history:points,segments:[points],threshold:35,thresholdStatus:'provisional',incomplete:true,moveEvents:[]};
-  const html=renderTimeseriesSvg(view,{key:'time-check',theme:TIMESERIES_THEMES.violet,axisMode:'fixed',accessibleLabel:'test graph'});
+  const html=renderTimeseriesSvg(view,{key:'time-check',theme:TIMESERIES_THEMES.primary,axisMode:'fixed',accessibleLabel:'test graph'});
   assert.match(html,/M46\.000 /);
   assert.match(html,/C[\d. -]+462\.000 /);
   assert.match(html,/class="soil-slide-area"/);
@@ -465,12 +482,12 @@ test('time placement follows actual timestamps and the tooltip lookup returns an
 
 test('sensor theme mapping, gradient stops, and chart configuration are reusable',()=>{
   const render=(id,speciesIds=[],index=0)=>compactMoistureMarkup(moistureView({...fixture,id,speciesIds},now),index,'theme-test');
-  assert.match(render('pothos_flame_violet'),/data-theme="violet"/);
-  assert.match(render('sensor_begonia',['begonia-maculata']),/data-theme="magenta"/);
-  assert.match(render('solo_pothos'),/data-theme="indigo"/);
-  const custom=renderTimeseriesSvg({...moistureView(fixture,now),id:'custom'}, {key:'custom',theme:TIMESERIES_THEMES.magenta,areaOpacity:.22,areaStops:[{offset:0,color:'#FFE0FF',opacity:.5},{offset:100,color:'#9333EA',opacity:0}],strokeStops:[{offset:0,color:'#D946EF'},{offset:100,color:'#818CF8'}],lineWidth:2.5,gridOpacity:.08,gridColor:'#778899',thresholdColor:'#F87171',thresholdLabel:'Watering'});
-  assert.match(custom,/stop-color="#D946EF"/);
-  assert.match(custom,/stop-color="#FFE0FF" stop-opacity="0\.110"/);
+  assert.match(render('pothos_flame_violet'),/data-theme="primary"/);
+  assert.match(render('sensor_begonia',['begonia-maculata']),/data-theme="tertiary"/);
+  assert.match(render('solo_pothos'),/data-theme="secondary"/);
+  const custom=renderTimeseriesSvg({...moistureView(fixture,now),id:'custom'}, {key:'custom',theme:TIMESERIES_THEMES.tertiary,areaOpacity:.22,areaStops:[{offset:0,color:'#CCFBF1',opacity:.5},{offset:100,color:'#0F766E',opacity:0}],strokeStops:[{offset:0,color:'#0F766E'},{offset:100,color:'#5EEAD4'}],lineWidth:2.5,gridOpacity:.08,gridColor:'#778899',thresholdColor:'#F87171',thresholdLabel:'Watering'});
+  assert.match(custom,/stop-color="#0F766E"/);
+  assert.match(custom,/stop-color="#CCFBF1".*stop-opacity="0\.110"/);
   assert.match(custom,/--soil-line-width:2\.5px/);
   assert.match(custom,/--soil-grid-color:#778899/);
   assert.match(custom,/Watering · 30%/);

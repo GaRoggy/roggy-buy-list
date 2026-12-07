@@ -1,10 +1,25 @@
 export const GRAPH_WINDOW_MS = 96 * 60 * 60 * 1000;
 
+const adaptiveTheme = role => {
+  const accent = `var(--chart-accent-${role},#cbd5e1)`;
+  const area = `var(--chart-${role}-area,${accent})`;
+  return Object.freeze({
+    role,
+    colors: Object.freeze([
+      `var(--chart-${role}-gradient-start,${accent})`, `var(--chart-${role}-gradient-mid,${accent})`,
+      `var(--chart-${role}-gradient-end,${accent})`, `var(--chart-${role}-glow,${accent})`
+    ]),
+    areaStops: Object.freeze([
+      {offset: 0, color: area, opacity: 1}, {offset: 32, color: area, opacity: 0.58},
+      {offset: 68, color: area, opacity: 0.24}, {offset: 100, color: area, opacity: 0}
+    ]),
+    areaOpacity: 0.30
+  });
+};
+
 export const TIMESERIES_THEMES = Object.freeze({
-  violet: Object.freeze({colors: Object.freeze(['#9333EA', '#A855F7', '#C084FC', '#E9B8FF']), areaOpacity: 0.30}),
-  magenta: Object.freeze({colors: Object.freeze(['#C026D3', '#D946EF', '#EC4899', '#F9A8D4']), areaOpacity: 0.30}),
-  indigo: Object.freeze({colors: Object.freeze(['#6366F1', '#818CF8', '#A5B4FC', '#C4B5FD']), areaOpacity: 0.30}),
-  neutral: Object.freeze({colors: Object.freeze(['#8B5CF6', '#A78BFA', '#C4B5FD', '#E9D5FF']), areaOpacity: 0.30})
+  primary: adaptiveTheme('primary'), secondary: adaptiveTheme('secondary'), tertiary: adaptiveTheme('tertiary'),
+  neutral: Object.freeze({colors: Object.freeze(['#7B8491', '#9CA3AF', '#CBD5E1', '#F1F5F9']), areaOpacity: 0.30})
 });
 
 export const DEFAULT_TIMESERIES_OPTIONS = Object.freeze({
@@ -141,8 +156,9 @@ export function renderTimeseriesSvg(view, options = {}) {
   const axis = adaptiveAxis(view.history, view.threshold, config);
   const key = safeId(config.key || view.id);
   const strokeId = 'soil-stroke-' + key, areaId = 'soil-area-' + key;
-  const theme = config.theme && config.theme.colors ? config.theme : TIMESERIES_THEMES.neutral;
+  const theme = config.theme && config.theme.colors ? config.theme : TIMESERIES_THEMES.primary;
   const colors = theme.colors;
+  const accentRole = ['primary', 'secondary', 'tertiary'].includes(theme.role) ? theme.role : '';
   const x = timestamp => plot.left + bounded((timestamp - view.left) / config.windowMs, 0, 1) * (plot.right - plot.left);
   const y = value => plot.bottom - (bounded(value, axis.min, axis.max) - axis.min) / (axis.max - axis.min || 1) * (plot.bottom - plot.top);
   const format = typeof config.formatValue === 'function' ? config.formatValue : value => Number(value).toLocaleString(undefined, {maximumFractionDigits: 1}) + config.unit;
@@ -160,14 +176,15 @@ export function renderTimeseriesSvg(view, options = {}) {
     : colors.map((color, index) => ({offset: index * 100 / (colors.length - 1), color}));
   const areaStops = Array.isArray(config.areaStops)
     ? config.areaStops
+    : Array.isArray(theme.areaStops) ? theme.areaStops
     : [{offset: 0, color: colors[2], opacity: 1}, {offset: 25, color: colors[1], opacity: 0.62},
       {offset: 50, color: colors[1], opacity: 0.32}, {offset: 75, color: colors[0], opacity: 0.12},
       {offset: 100, color: colors[0], opacity: 0}];
   const defs = '<defs>' +
     '<linearGradient id="' + strokeId + '" x1="0%" y1="0%" x2="100%" y2="0%">' +
-    strokeStops.map(stop => '<stop offset="' + bounded(Number(stop.offset) || 0, 0, 100) + '%" stop-color="' + esc(stop.color || colors[0]) + '"/>').join('') +
+    strokeStops.map(stop => {const color=esc(stop.color || colors[0]);return '<stop class="soil-stroke-stop" offset="' + bounded(Number(stop.offset) || 0, 0, 100) + '%" stop-color="' + color + '" style="stop-color:' + color + '"/>';}).join('') +
     '</linearGradient><linearGradient id="' + areaId + '" x1="0%" y1="0%" x2="0%" y2="100%">' +
-    areaStops.map(stop => '<stop offset="' + bounded(Number(stop.offset) || 0, 0, 100) + '%" stop-color="' + esc(stop.color || colors[0]) + '" stop-opacity="' + fixed(areaOpacity * bounded(Number(stop.opacity) || 0, 0, 1)) + '"/>').join('') +
+    areaStops.map(stop => {const color=esc(stop.color || colors[0]);return '<stop class="soil-area-stop" offset="' + bounded(Number(stop.offset) || 0, 0, 100) + '%" stop-color="' + color + '" style="stop-color:' + color + '" stop-opacity="' + fixed(areaOpacity * bounded(Number(stop.opacity) || 0, 0, 1)) + '"/>';}).join('') +
     '</linearGradient></defs>';
 
   const thresholdY = thresholds ? y(view.threshold) : null;
@@ -226,7 +243,7 @@ export function renderTimeseriesSvg(view, options = {}) {
   const svgAccess = config.accessibleLabel
     ? ' role="img" aria-label="' + esc(config.accessibleLabel) + '"'
     : ' aria-hidden="true" focusable="false"';
-  return '<svg class="plant-moisture-chart soil-slide-plot" viewBox="0 0 ' + config.width + ' ' + config.height + '" preserveAspectRatio="xMidYMid meet"' + svgAccess + ' style="--soil-line-width:' + lineWidth + 'px;--soil-glow-intensity:' + glow + ';--soil-grid-opacity:' + gridOpacity + ';--soil-grid-color:' + gridColor + ';--soil-threshold-color:' + thresholdColor + ';--soil-threshold-opacity:' + thresholdOpacity + '" data-axis-min="' + fixed(axis.min) + '" data-axis-max="' + fixed(axis.max) + '" data-plot-left="' + plot.left + '" data-plot-right="' + plot.right + '" data-plot-top="' + plot.top + '" data-plot-bottom="' + plot.bottom + '" data-window-ms="' + config.windowMs + '">' +
+  return '<svg class="plant-moisture-chart soil-slide-plot" viewBox="0 0 ' + config.width + ' ' + config.height + '" preserveAspectRatio="xMidYMid meet"' + svgAccess + (accentRole ? ' data-accent-role="' + accentRole + '"' : '') + ' style="--soil-line-width:' + lineWidth + 'px;--soil-glow-intensity:' + glow + ';--soil-grid-opacity:' + gridOpacity + ';--soil-grid-color:' + gridColor + ';--soil-threshold-color:' + thresholdColor + ';--soil-threshold-opacity:' + thresholdOpacity + '" data-axis-min="' + fixed(axis.min) + '" data-axis-max="' + fixed(axis.max) + '" data-plot-left="' + plot.left + '" data-plot-right="' + plot.right + '" data-plot-top="' + plot.top + '" data-plot-bottom="' + plot.bottom + '" data-window-ms="' + config.windowMs + '">' +
     defs + band + areas + hGrid + times + threshold + runs + singleton + latest + events + selection +
     '<title>' + esc(accessible) + '</title></svg>';
 }

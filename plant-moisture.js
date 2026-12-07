@@ -1,5 +1,5 @@
 import { environmentView, moistureView } from './plant-moisture-model.mjs';
-import { GRAPH_WINDOW_MS, renderTimeseriesSvg, nearestMeasurement, measuredCurve, formatTimeseriesTooltip, TIMESERIES_THEMES } from './soil-timeseries-graph.mjs?v=2';
+import { GRAPH_WINDOW_MS, TIMESERIES_THEMES, renderTimeseriesSvg, nearestMeasurement, measuredCurve, formatTimeseriesTooltip } from './soil-timeseries-graph.mjs?v=3';
 
 export { measuredCurve, nearestMeasurement, formatTimeseriesTooltip, renderTimeseriesSvg };
 
@@ -34,36 +34,40 @@ function plantTitle(value){
 
 
 export const SOIL_SENSOR_THEME_BY_ID = Object.freeze({
-  pothos_flame_violet: 'violet',
-  solo_pothos: 'indigo',
-  begonia: 'magenta',
-  begonia_maculata: 'magenta'
+  pothos_flame_violet: 'primary',
+  solo_pothos: 'secondary',
+  begonia: 'tertiary',
+  begonia_maculata: 'tertiary'
 });
 export const SOIL_SPECIES_THEME = Object.freeze({
-  'flame-violet': 'violet',
-  'begonia-maculata': 'magenta',
-  pothos: 'indigo'
+  'flame-violet': 'primary',
+  'begonia-maculata': 'tertiary',
+  pothos: 'secondary'
 });
 
-export function moistureGraphTheme(view, index = 0) {
-  const sensorTheme = SOIL_SENSOR_THEME_BY_ID[view.id];
-  if (sensorTheme) return TIMESERIES_THEMES[sensorTheme];
+const GRAPH_ROLES = Object.freeze(['primary', 'secondary', 'tertiary']);
+const GRAPH_COLOR_THEMES = Object.freeze(Object.fromEntries(GRAPH_ROLES.map(role => [role, TIMESERIES_THEMES[role]])));
+
+function stableGraphRole(view, index = 0) {
+  const byId = SOIL_SENSOR_THEME_BY_ID[view.id];
+  if (byId) return byId;
   for (const species of view.speciesIds || []) {
-    const theme = SOIL_SPECIES_THEME[species];
-    if (theme) return TIMESERIES_THEMES[theme];
+    const role = SOIL_SPECIES_THEME[species];
+    if (role) return role;
   }
-  const fallback = ['violet', 'magenta', 'indigo'][index % 3] || 'neutral';
-  return TIMESERIES_THEMES[fallback];
+  const identity = String(view.id || view.name || '').trim().toLowerCase();
+  if (!identity) return GRAPH_ROLES[index % GRAPH_ROLES.length];
+  let hash = 2166136261;
+  for (let i = 0; i < identity.length; i++) hash = Math.imul(hash ^ identity.charCodeAt(i), 16777619);
+  return GRAPH_ROLES[(hash >>> 0) % GRAPH_ROLES.length];
+}
+
+export function moistureGraphTheme(view, index = 0) {
+  return GRAPH_COLOR_THEMES[stableGraphRole(view, index)];
 }
 
 export function graphThemeName(view, index = 0) {
-  const sensorTheme = SOIL_SENSOR_THEME_BY_ID[view.id];
-  if (sensorTheme) return sensorTheme;
-  for (const species of view.speciesIds || []) {
-    const theme = SOIL_SPECIES_THEME[species];
-    if (theme) return theme;
-  }
-  return ['violet', 'magenta', 'indigo'][index % 3] || 'neutral';
+  return stableGraphRole(view, index);
 }
 
 export function slideGraphMarkup(view, key = 'soil-slide', index = 0) {
@@ -108,7 +112,7 @@ export function cardMarkup(view, index=0) {
   const movedNote=movedAt===undefined?'':'<p class="plant-moisture-note plant-moisture-event"><span aria-hidden="true"></span>Probe moved <time datetime="'+new Date(movedAt).toISOString()+'">'+esc(tinyTime.format(movedAt))+'</time>.</p>';
   const hint = view.threshold===null ? 'No watering line is configured.' : '<span class="plant-moisture-key" aria-hidden="true"></span>Check soil before watering · '+fmtPercent(view.threshold)+' ('+view.thresholdStatus+').';
   const basis = view.threshold!==null&&view.thresholdBasis ? '<p class="plant-moisture-note plant-moisture-basis">'+esc(view.thresholdBasis)+'</p>' : '';
-  return '<article class="plant-moisture-card" data-series="'+index%3+'"><header class="plant-moisture-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+(plant.pot?' · Pot '+plant.pot:'')+'</span><h3>'+esc(plant.name)+'</h3><p>'+esc(battery)+typeNote+batteryTime+'</p>'+rating+'</div><div class="plant-moisture-latest">'+current+'</div></header><figure><figcaption>Soil moisture · last 4 days <small>10-minute intervals</small></figcaption>'+graphMarkup(view)+'<p class="plant-moisture-key-row">'+hint+'</p>'+basis+(empty?'<p class="plant-moisture-note">'+esc(empty)+'</p>':'')+movedNote+'</figure></article>';
+  return '<article class="plant-moisture-card" data-series="'+index%3+'" data-theme="'+esc(graphThemeName(view,index))+'"><header class="plant-moisture-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+(plant.pot?' · Pot '+plant.pot:'')+'</span><h3>'+esc(plant.name)+'</h3><p>'+esc(battery)+typeNote+batteryTime+'</p>'+rating+'</div><div class="plant-moisture-latest">'+current+'</div></header><figure><figcaption>Soil moisture · last 4 days <small>10-minute intervals</small></figcaption>'+graphMarkup(view)+'<p class="plant-moisture-key-row">'+hint+'</p>'+basis+(empty?'<p class="plant-moisture-note">'+esc(empty)+'</p>':'')+movedNote+'</figure></article>';
 }
 
 export function moistureDeviceStatusMarkup(view){

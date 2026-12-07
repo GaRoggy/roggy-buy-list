@@ -127,7 +127,7 @@ function paint(wheel){
 function position(wheel,s,mode,range={min:2000,max:6500}){
   paint(wheel);const p=mode==='color'?colorToPoint(s.h,s.s):{x:clamp((s.kelvin-range.min)/(range.max-range.min||1))*2-1,y:0};
   const thumb=wheel.querySelector('.wheel-thumb');thumb.style.left=`${50+p.x*47}%`;thumb.style.top=`${50+p.y*47}%`;
-  thumb.style.background=rgbHex(mode==='color'?hsvToRgb(s.h,s.s):kelvinToRgb(s.kelvin));
+  thumb.style.background=rgbHex(mode==='color'?hsvToRgb(s.h,s.s,s.v??1):kelvinToRgb(s.kelvin));
   thumb.querySelector('span').textContent=mode==='tint'?Math.round(s.kelvin)+'K':'';
   wheel.setAttribute('aria-label',mode==='color'?'Color: left and right adjust hue, up and down adjust saturation':'White temperature');
   wheel.setAttribute('aria-valuemin',mode==='color'?'0':String(range.min));wheel.setAttribute('aria-valuemax',mode==='color'?'360':String(range.max));
@@ -138,9 +138,9 @@ function attachWheel(wheel,getState,onMove,getMode=()=> 'color'){
   const move=e=>{if(activePointer!==e.pointerId||wheel.getAttribute('aria-disabled')==='true')return;e.preventDefault();const r=wheel.getBoundingClientRect(),x=clamp((e.clientX-r.left)/r.width*2-1,-1,1),y=clamp((e.clientY-r.top)/r.height*2-1,-1,1),s=getState();
     onMove(getMode()==='color'?pointToColor(x,y):{kelvin:Math.round((s.min||2000)+(x+1)/2*((s.max||6500)-(s.min||2000)))});
   };
-  wheel.onpointerdown=e=>{if(wheel.getAttribute('aria-disabled')==='true')return;activePointer=e.pointerId;dragging=true;wheel.setPointerCapture(e.pointerId);move(e);};
+  wheel.onpointerdown=e=>{if(wheel.getAttribute('aria-disabled')==='true')return;activePointer=e.pointerId;dragging=true;if(wheel.id==='appThemeWheel')document.documentElement.dataset.themeDragging='';wheel.setPointerCapture(e.pointerId);move(e);};
   wheel.onpointermove=move;
-  const end=e=>{if(activePointer!==e.pointerId)return;activePointer=null;dragging=false;sync();};
+  const end=e=>{if(activePointer!==e.pointerId)return;activePointer=null;dragging=false;if(wheel.id==='appThemeWheel')delete document.documentElement.dataset.themeDragging;sync();};
   wheel.onpointerup=e=>{move(e);end(e)};wheel.onpointercancel=end;wheel.onlostpointercapture=end;
   wheel.onkeydown=e=>{if(wheel.getAttribute('aria-disabled')==='true'||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const s=getState();if(getMode()==='color'){const h=(s.h+(e.key==='ArrowLeft'?-3:e.key==='ArrowRight'?3:0)+360)%360,sat=clamp(s.s+(e.key==='ArrowUp'?.03:e.key==='ArrowDown'?-.03:0));onMove({h,s:sat,rgb:hsvToRgb(h,sat)});}else onMove({kelvin:e.key==='Home'?s.min:e.key==='End'?s.max:clamp(s.kelvin+(['ArrowLeft','ArrowDown'].includes(e.key)?-50:50),s.min,s.max)});};
 }
@@ -151,21 +151,35 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{const input=e.target.closest('[data-light-brightness]');if(!input)return;input.nextElementSibling.textContent=input.value+'%';command(parse(input.dataset.lightBrightness),{action:'brightness',value:Number(input.value)},{syncControls:false});});
 document.addEventListener('change',e=>{if(e.target.matches('[data-light-brightness]'))api.render();});
-document.addEventListener('pointerdown',e=>{if(e.target.matches('[data-light-brightness]'))sliderDragging=true;});
-for(const event of ['pointerup','pointercancel'])document.addEventListener(event,()=>{if(sliderDragging){sliderDragging=false;api.render();}});
+document.addEventListener('pointerdown',e=>{if(e.target.matches('[data-light-brightness]'))sliderDragging=true;if(e.target.matches('#themeBrightness'))document.documentElement.dataset.themeDragging='';});
+for(const event of ['pointerup','pointercancel'])document.addEventListener(event,()=>{if(sliderDragging){sliderDragging=false;api.render();}delete document.documentElement.dataset.themeDragging;});
 // The settings wheel drives the same palette variables used throughout the app.
 const themeWheel=$('appThemeWheel');
-const themeState=(()=>{try{return JSON.parse(localStorage.getItem('roggy-custom-color'))||{h:270,s:.72}}catch{return {h:270,s:.72}}})();
+const themeEngine=window.LayneVisualizationTheme;
+const themeState=(()=>{try{const saved=themeEngine?.normalizeThemeSelection(JSON.parse(localStorage.getItem('roggy-custom-color')||'null'))||{h:270,s:.72,v:1};return {h:saved.h,s:saved.s,v:saved.v??1}}catch{return {h:270,s:.72,v:1}}})();
+const themeBrightness=$('themeBrightness'),themeBrightnessValue=$('themeBrightnessValue');
+let themePaletteFrame=0,pendingThemePalette=null;
+function applyThemePalette(){
+  if(themeEngine)themeEngine.applyVisualizationPalette(document.documentElement,pendingThemePalette||themeState);
+  else{const root=document.documentElement,h=themeState.h,sat=themeState.s*100;for(const [k,v] of Object.entries({'--accent':`hsl(${h} ${sat}% 38%)`,'--accent2':`hsl(${h} ${sat}% 55%)`,'--accent-soft':`hsl(${h} ${sat}% 80%)`,'--accent-pale':`hsl(${h} ${sat}% 95%)`,'--accent-wash':`hsl(${h} ${sat}% 97%)`,'--accent-shadow':`hsl(${h} ${sat}% 30% / .24)`}))root.style.setProperty(k,v);}
+  pendingThemePalette=null;window.dispatchEvent(new CustomEvent('roggy-theme-change',{detail:{h:themeState.h,s:themeState.s,v:themeState.v}}));
+}
+function scheduleThemePalette(){pendingThemePalette={h:themeState.h,s:themeState.s,v:themeState.v};if(!themePaletteFrame)themePaletteFrame=requestAnimationFrame(()=>{themePaletteFrame=0;applyThemePalette()});}
+function syncThemeBrightness(){if(!themeBrightness)return;const percent=Math.round(themeState.v*100);themeBrightness.value=String(percent);themeBrightness.setAttribute('aria-valuetext',`${percent} percent brightness`);if(themeBrightnessValue)themeBrightnessValue.textContent=percent+'%';}
 function theme(s,persist=false){
-  Object.assign(themeState,s);const root=document.documentElement,h=themeState.h,sat=themeState.s*100;
-  const vars={'--accent':`hsl(${h} ${sat}% 38%)`,'--accent2':`hsl(${h} ${sat}% 55%)`,'--accent-soft':`hsl(${h} ${sat}% 80%)`,'--accent-pale':`hsl(${h} ${sat}% 95%)`,'--accent-wash':`hsl(${h} ${sat}% 97%)`,'--accent-shadow':`hsl(${h} ${sat}% 30% / .24)`};
-  for(const [k,v] of Object.entries(vars))root.style.setProperty(k,v);
-  root.dataset.theme='custom';const hex=rgbHex(hsvToRgb(h,themeState.s));document.querySelector('meta[name="theme-color"]')?.setAttribute('content',hex);if($('themeColorValue'))$('themeColorValue').textContent=hex.toUpperCase();
-  root.style.setProperty('--app-hue',h);root.style.setProperty('--app-saturation',sat+'%');
+  Object.assign(themeState,s);const root=document.documentElement,h=themeState.h;themeState.s=clamp(themeState.s,0,1);themeState.v=clamp(themeState.v??1,0,1);
+  const hex=rgbHex(hsvToRgb(h,themeState.s,themeState.v));document.querySelector('meta[name="theme-color"]')?.setAttribute('content',hex);if($('themeColorValue'))$('themeColorValue').textContent=hex.toUpperCase();
   if(themeWheel)position(themeWheel,themeState,'color');
-  if(persist){localStorage.setItem('roggy-custom-color',JSON.stringify({h,s:themeState.s}));localStorage.setItem('roggy-theme','custom');}
+  syncThemeBrightness();
+  if(themeEngine)scheduleThemePalette();else applyThemePalette();
+  if(persist){localStorage.setItem('roggy-custom-color',JSON.stringify({h,s:themeState.s,v:themeState.v}));localStorage.setItem('roggy-theme','custom');}
 }
 if(themeWheel){attachWheel(themeWheel,()=>themeState,s=>theme(s,true));theme(themeState);}
+if(themeBrightness)themeBrightness.addEventListener('input',()=>theme({v:Number(themeBrightness.value)/100},true));
+window.addEventListener('storage',event=>{
+  if(!['roggy-custom-color','roggy-theme'].includes(event.key)||!themeEngine)return;
+  try{const saved=themeEngine.normalizeThemeSelection(JSON.parse(localStorage.getItem('roggy-custom-color')||'null'));Object.assign(themeState,{h:saved.h,s:saved.s,v:saved.v});theme(themeState,false);}catch{}
+});
 window.addEventListener('roggy-auth',e=>{if(!e.detail?.signedIn){controlGeneration++;queue.clear();receipts.clear();outcomes.clear();clearTimeout(pollTimer);pollTimer=null;clearTimeout(syncTimer);dialog.close();remembered.clear();}});
 window.LightControls={roomMarkup,sync,controlDevices,get busy(){return isBusy()},get interacting(){return dragging||sliderDragging},openDevice:id=>open({kind:'device',id}),openRoom:room=>open({kind:'room',room})};
 api.render();
