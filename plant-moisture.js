@@ -6,11 +6,37 @@ export { measuredCurve, nearestMeasurement, formatTimeseriesTooltip, renderTimes
 let deviceMoistureMount;
 const deviceMoisture = () => deviceMoistureMount ||= document.getElementById('devicesLiveMoisture');
 const livingRoom = () => document.getElementById('smart-room-living_room');
-const deviceMoistureParent = () => livingRoom() || document.getElementById('deviceMoistureParking');
+const deviceMoistureParking = () => document.getElementById('deviceMoistureParking');
+const otherDeviceDetails = room => room?.querySelector(':scope > details.other-room-devices');
+let lastSoilDetails;
 const roots = () => [document.getElementById('homeLiveMoisture'),document.getElementById('plantsLiveMoisture'),deviceMoisture()].filter(Boolean);
-function placeDeviceMoisture(){
-  const root=deviceMoisture(), parent=deviceMoistureParent();
-  if(root&&parent&&root.parentElement!==parent)parent.append(root);
+function placeDeviceMoisture(count){
+  const root=deviceMoisture(), room=livingRoom(), parking=deviceMoistureParking();
+  if(parking)parking.hidden=true;
+  if(!root)return false;
+  let details=otherDeviceDetails(room);
+  if(!room||(!details&&!count)){
+    root.hidden=true;
+    if(parking&&root.parentElement!==parking)parking.append(root);
+    if(!room)lastSoilDetails=null;
+    return false;
+  }
+  if(!details){
+    details=document.createElement('details');
+    details.className='other-room-devices';
+    details.dataset.soilOnly='true';
+    const summary=document.createElement('summary');
+    summary.append('Other devices ',document.createElement('span'));
+    details.append(summary);
+    room.append(details);
+  }
+  if(lastSoilDetails&&details!==lastSoilDetails)details.open=lastSoilDetails.open;
+  lastSoilDetails=details;
+  details.hidden=details.dataset.soilOnly==='true'&&!count;
+  const badge=details.querySelector(':scope > summary > span');
+  if(badge)badge.textContent=String((details.querySelector(':scope > .device-grid')?.children.length||0)+count);
+  if(root.parentElement!==details)details.append(root);
+  return !details.hidden;
 }
 const environmentRoots = () => ['homeEnvironmentReadings','devicesEnvironmentReadings'].map(id=>document.getElementById(id)).filter(Boolean);
 const visibleRoots = () => [...roots(),...environmentRoots()];
@@ -330,19 +356,17 @@ function renderEnvironment(owner){
 
 function render() {
   const visible = isOwner(), views = visible ? viewsOf() : [];
-  placeDeviceMoisture();
-  const parking=document.getElementById('deviceMoistureParking');
-  const fallbackReady=Boolean(parking&&visible&&views.some(view=>view.room==='living_room'));
-  if(parking)parking.hidden=Boolean(livingRoom())||!fallbackReady;
+  const livingRoomViews=views.filter(view=>view.room==='living_room');
+  const roomDevicesReady=placeDeviceMoisture(livingRoomViews.length);
   renderEnvironment(visible);
   for(const root of roots()){
-    const roomReady=root.id!=='devicesLiveMoisture'||Boolean(livingRoom())||fallbackReady;
+    const roomReady=root.id!=='devicesLiveMoisture'||roomDevicesReady;
     root.hidden = !visible||!roomReady;
     if(root.hidden){root.replaceChildren();continue;}
     const title=root.id==='homeLiveMoisture'?'<h3 class="plant-moisture-sr-only" id="homeLiveMoistureTitle">Soil moisture</h3>':'';
     const focused=document.activeElement,restore=root.contains?.(focused)?focused?.dataset?.moistureDetails:null;
     const isDeviceRoom=root.id==='devicesLiveMoisture';
-    const roomViews=isDeviceRoom?views.filter(view=>view.room==='living_room'):views;
+    const roomViews=isDeviceRoom?livingRoomViews:views;
     const renderCard=isDeviceRoom?moistureDeviceStatusMarkup:compactMoistureMarkup;
     const animate=roomViews.length>0&&!root.dataset?.soilGraphsReady;
     root.innerHTML=title+(roomViews.length?roomViews.map((view,index)=>isDeviceRoom?renderCard(view,index,root.id):renderCard(view,index,root.id,animate)).join(''):!cache?.failed&&!cache?loadingMarkup():'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':'No live soil sensors are reporting.')+'</p>');
@@ -432,7 +456,7 @@ if(typeof window!=='undefined'){
   if(roomList&&typeof MutationObserver!=='undefined'){
     new MutationObserver(()=>{
       const mount=deviceMoisture();
-      if(mount&&mount.parentElement!==deviceMoistureParent())render();
+      if(mount)render();
     }).observe(roomList,{childList:true});
   }
   document.addEventListener('visibilitychange',applyView);
