@@ -515,6 +515,30 @@ test('questions and existing confirmations use the owner-only allowlisted LocalA
   assert.equal((await f.request(`/voice-interactions/confirmations/${questionId}`,{approve:true})).status,404);
   assert.ok(f.calls.filter(item=>item.url.includes('/confirmations')).every(item=>item.options.headers.Authorization==='Bearer agent-fixture'));
 });
+test('active-learning diagnostics and training use bounded owner-only LocalAgent routes', async t => {
+  const f=await fixture(t,{cfg:{localAgentApiToken:'agent-fixture'}});
+  assert.equal((await f.request('/voice-interactions/active-learning/diagnostics?days=30&limit=60',null,'')).status,401);
+  assert.equal((await f.request('/voice-interactions/active-learning/diagnostics?days=30&limit=60',null)).status,200);
+  let call=f.calls.filter(item=>new URL(item.url).pathname.endsWith('/active-learning/diagnostics')).at(-1);
+  assert.equal(new URL(call.url).searchParams.get('days'),'30');
+  assert.equal(new URL(call.url).searchParams.get('limit'),'60');
+  assert.equal(call.options.headers.Authorization,'Bearer agent-fixture');
+  assert.equal((await f.request('/voice-interactions/active-learning/diagnostics?days=500',null)).status,400);
+  assert.equal((await f.request('/voice-interactions/active-learning/diagnostics?days=30&days=31',null)).status,400);
+  assert.equal((await f.request('/voice-interactions/active-learning/training/start?extra=1',{duration_days:30})).status,405);
+  assert.equal((await f.request('/voice-interactions/active-learning/training/start',{duration_days:30})).status,200);
+  call=f.calls.filter(item=>new URL(item.url).pathname.endsWith('/active-learning/training/start')).at(-1);
+  assert.equal(call.options.method,'POST');
+  assert.equal(JSON.parse(call.options.body).duration_days,30);
+  assert.equal(call.options.headers.Authorization,'Bearer agent-fixture');
+  const stopped=await fetch(f.url+'/voice-interactions/active-learning/training/stop',{
+    method:'POST',headers:{Authorization:'Bearer valid',Origin:'https://garoggy.github.io'},
+  });
+  assert.equal(stopped.status,200);
+  call=f.calls.filter(item=>new URL(item.url).pathname.endsWith('/active-learning/training/stop')).at(-1);
+  assert.equal(call.options.method,'POST');
+  assert.equal(call.options.headers.Authorization,'Bearer agent-fixture');
+});
 test('offline Ollama and model failure return safe errors', async t => {
   const f = await fixture(t, { offline: true }); const r = await f.request('/api/models', null);
   assert.equal(r.status, 503); assert.equal((await r.json()).error, 'OLLAMA_OFFLINE');

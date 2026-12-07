@@ -185,3 +185,25 @@
 @media(prefers-reduced-motion:reduce){
   .questions-shelf-tab,.questions-history summary::before{transition:none}
 }
+
+.active-learning-panel{display:grid;gap:12px;padding:16px;border:1px solid color-mix(in srgb,var(--accent2) 24%,var(--line,rgba(255,255,255,.12)));border-radius:18px;background:color-mix(in srgb,var(--surface,var(--glass,#201c28)) 94%,transparent)}
+.active-learning-panel-head{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.active-learning-panel-head h2{margin:0 0 4px;font-size:17px}
+.active-learning-panel-head p{margin:0;color:var(--muted,#aaa6b4);font-size:13px;line-height:1.45}
+.active-learning-controls{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px}
+.active-learning-controls button{min-height:40px;white-space:normal}
+.active-learning-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.active-learning-metric{padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:12px;background:color-mix(in srgb,var(--accent) 8%,var(--surface,var(--glass,#201c28)))}
+.active-learning-metric b{display:block;font-size:17px}
+.active-learning-metric span{display:block;margin-top:3px;color:var(--muted,#aaa6b4);font-size:12px;line-height:1.35}
+.active-learning-decision{display:grid;gap:5px;padding:11px 12px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:12px;background:color-mix(in srgb,var(--surface,var(--glass,#201c28)) 94%,transparent)}
+.active-learning-decision strong{font-size:13px}
+.active-learning-decision p{margin:0;font-size:12px;line-height:1.45;color:var(--muted,#aaa6b4)}
+.active-learning-operational{display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:12px;background:color-mix(in srgb,var(--surface,var(--glass,#201c28)) 94%,transparent)}
+.active-learning-operational:empty{display:none}
+.active-learning-daily{margin:4px 0 8px;overflow-x:auto}
+.active-learning-daily h4{margin:0 0 7px;font-size:14px}
+.active-learning-daily table{border-collapse:collapse;min-width:18rem;width:100%}
+.active-learning-daily th,.active-learning-daily td{border-bottom:1px solid var(--line,rgba(255,255,255,.12));padding:7px 9px;text-align:left}
+.active-learning-daily th{font-size:12px;color:var(--muted,#aaa6b4)}
+@media(max-width:600px){.active-learning-panel{padding:12px;border-radius:15px}.active-learning-panel-head{align-items:flex-start;flex-direction:column}.active-learning-controls{width:100%;justify-content:stretch}.active-learning-controls button{flex:1}.active-learning-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

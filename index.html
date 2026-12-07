@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="routines.css?v=1">
 <link rel="stylesheet" href="layne-activity.css?v=1">
 <link rel="stylesheet" href="voice-history.css?v=2">
-  <link rel="stylesheet" href="questions-shelf.css?v=4">
+  <link rel="stylesheet" href="questions-shelf.css?v=5">
 <link rel="apple-touch-icon" href="icon.svg?v=2">
 </head>
 <body>
@@ -388,6 +388,16 @@
       <button type="button" class="questions-shelf-tab" data-question-tab="vocal" aria-selected="false">Vocal Questions<span id="vocalTabCount" class="questions-tab-count" hidden></span></button>
       <button type="button" class="questions-shelf-tab" data-question-tab="confirmations" aria-selected="false">Confirmations<span id="confirmationTabCount" class="questions-tab-count" hidden></span></button>
     </nav>
+    <section class="active-learning-panel" aria-label="Active learning status">
+      <div class="active-learning-panel-head"><div><h2>Active learning</h2><p>See what Layne evaluated, what it asked, and why candidates were skipped. A speech dispatch receipt does not independently verify audible playback.</p></div>
+        <div class="active-learning-controls"><button id="activeLearningStart" type="button" class="secondary">Start 30-day training</button><button id="activeLearningStop" type="button" class="secondary" hidden>End training</button></div>
+      </div>
+      <p id="activeLearningStatus" class="questions-shelf-status" role="status" aria-live="polite">Sign in as the owner to inspect active-learning diagnostics.</p>
+      <div id="activeLearningMetrics" class="active-learning-metrics" aria-live="polite"></div>
+      <div id="activeLearningDaily" class="active-learning-daily"></div>
+      <div id="activeLearningOperational" class="active-learning-operational"></div>
+      <details class="questions-history"><summary>Recent question decisions and rejection reasons</summary><div id="activeLearningDecisions" class="questions-history-list"></div></details>
+    </section>
     <section id="questionsTabPanel" class="questions-tab-panel" aria-label="Learning questions">
       <p id="questionsShelfStatus" class="questions-shelf-status" role="status" aria-live="polite">Sign in as the owner to load Layne’s private questions.</p>
       <p id="technicalQuestionsMetrics" class="question-meta" hidden></p>
@@ -683,6 +693,6 @@
 <script type="module" src="pc-health.js?v=4"></script>
 <script type="module" src="ai-ui.js?v=50"></script>
 <script type="module" src="voice-history.js?v=3"></script>
-<script type="module" src="questions-shelf.js?v=6"></script>
+<script type="module" src="questions-shelf.js?v=7"></script>
 <script src="polish.js?v=109"></script>
 </body></html>

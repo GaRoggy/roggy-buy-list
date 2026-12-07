@@ -255,6 +255,31 @@ function voiceInteractionsRequest(reqUrl, requestMethod = null) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{7,159}$/.test(id)) throw new AIError('VOICE_HISTORY_ROUTE_NOT_FOUND', 404);
     return id;
   };
+  if (path === '/active-learning/diagnostics') {
+    const keys = [...parsed.searchParams.keys()];
+    if (requestMethod !== 'GET') throw new AIError('METHOD_NOT_ALLOWED', 405);
+    if (keys.some(key => !['days','limit'].includes(key)) || new Set(keys).size !== keys.length) {
+      throw new AIError('VOICE_HISTORY_QUERY_INVALID', 400);
+    }
+    const days = parsed.searchParams.get('days') || '30';
+    const limit = parsed.searchParams.get('limit') || '60';
+    if (!/^\d{1,2}$/.test(days) || Number(days) < 1 || Number(days) > 90 ||
+        !/^\d{1,3}$/.test(limit) || Number(limit) < 1 || Number(limit) > 200) {
+      throw new AIError('VOICE_HISTORY_QUERY_INVALID', 400);
+    }
+    return {method:'GET',path:'/voice-interactions/active-learning/diagnostics',
+      search:'?days=' + Number(days) + '&limit=' + Number(limit),json:true,timeoutMs:10000};
+  }
+  if (path === '/active-learning/training/start') {
+    if (requestMethod !== 'POST' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:'POST',path:'/voice-interactions/active-learning/training/start',
+      search:'',json:true,acceptsBody:true,timeoutMs:30000};
+  }
+  if (path === '/active-learning/training/stop') {
+    if (requestMethod !== 'POST' || parsed.search) throw new AIError('METHOD_NOT_ALLOWED', 405);
+    return {method:'POST',path:'/voice-interactions/active-learning/training/stop',
+      search:'',json:true,timeoutMs:10000};
+  }
   if (path === '/questions') {
     if (requestMethod !== 'GET' || [...parsed.searchParams.keys()].some(key => !['status','category','limit'].includes(key))) {
       throw new AIError('VOICE_QUESTIONS_ROUTE_NOT_FOUND', 404);

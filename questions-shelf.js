@@ -11,6 +11,7 @@ const isCurrentQuestionView = view => active && authorized && view.epoch === que
   view.generation === questionGeneration && view.category === tab;
 
 let confirmationGeneration = 0;
+let diagnosticsLoading = false;
 let counts = {general: 0, technical: 0, vocal: 0, confirmations: 0};
 
 const bridge = () => String(window.ROGGY_AI_CONFIG?.bridgeUrl || '').replace(/\/$/, '');
@@ -95,6 +96,153 @@ function updateCounts(next = {}) {
     badge.textContent = String(total);
     badge.hidden = total === 0;
   }
+}
+function renderActiveLearningDiagnostics(data) {
+  const summary = data?.summary || {};
+  const host = $('activeLearningMetrics');
+  if (!host) return;
+  const values = [
+    ['Evaluated', summary.interactions_evaluated ?? 0],
+    ['Retained interactions', summary.retained_interactions ?? 0],
+    ['Wake-authorized turns', summary.retained_wake_authorized_interactions ?? 0],
+    ['Questions generated', summary.questions_generated ?? 0],
+    ['Speech dispatch accepted', summary.questions_delivered ?? 0],
+    ['Generated today', summary.generated_today ?? 0],
+    ['Delivered today', summary.delivered_today ?? 0],
+    ['Delivery attempts', summary.delivery_attempts ?? 0],
+    ['Dispatch success', summary.delivery_success_rate == null ? '—' : Math.round(summary.delivery_success_rate * 100) + '%'],
+    ['Answer rate', summary.answer_rate_of_delivered == null ? '—' : Math.round(summary.answer_rate_of_delivered * 100) + '%'],
+    ['Awaiting speech', summary.questions_awaiting_delivery ?? 0],
+    ['Awaiting answer', summary.questions_awaiting_answer ?? 0],
+    ['Answered', summary.answered ?? 0],
+    ['Internally rejected', summary.questions_rejected_internally ?? 0],
+    ['Uncertainties resolved', summary.uncertainties_resolved ?? 0],
+    ['Validated improvements', summary.validated_improvements ?? 0],
+    ['Average per interaction', summary.average_questions_per_evaluated_interaction ?? 0],
+    ['Selector time (avg ms)', summary.active_learning_evaluation_ms?.average ?? '—'],
+    ['Repeated misunderstandings', summary.repeated_misunderstanding_measurement &&
+      summary.repeated_misunderstanding_measurement !== 'not_yet_available' ? 'Available' : 'Not measured'],
+  ];
+  host.replaceChildren(...values.map(([label, value]) => {
+    const item = node('div', null, 'active-learning-metric');
+    item.append(node('b', value), node('span', label));
+    return item;
+  }));
+  const daily = $('activeLearningDaily');
+  if (daily) {
+    const generated = new Map((data?.questions_generated_per_day || []).map(row => [row.day, Number(row.count) || 0]));
+    const delivered = new Map((data?.questions_delivered_per_day || []).map(row => [row.day, Number(row.count) || 0]));
+    const days = [...new Set([...generated.keys(), ...delivered.keys()])].sort().slice(-30);
+    daily.replaceChildren();
+    if (!days.length) daily.append(node('p', 'No questions have been generated or delivered in this period.', 'question-history-meta'));
+    else {
+      const table = document.createElement('table');
+      const head = document.createElement('thead');
+      const heading = document.createElement('tr');
+      for (const label of ['Day', 'Generated', 'Dispatched']) heading.append(node('th', label));
+      head.append(heading);
+      const body = document.createElement('tbody');
+      for (const day of days) {
+        const row = document.createElement('tr');
+        row.append(node('td', day), node('td', generated.get(day) || 0), node('td', delivered.get(day) || 0));
+        body.append(row);
+      }
+      table.append(head, body);
+      daily.append(node('h4', 'Question activity by day'), table);
+    }
+  }
+  const worker = data?.learning_worker_diagnostics || {};
+  const workerStatus = Object.entries(worker.job_status_counts || {})
+    .map(([status, count]) => status + ': ' + count).join(' · ') || 'No learning jobs recorded';
+  const workerErrors = Object.entries(worker.failed_jobs_by_error_code || {})
+    .map(([code, count]) => code + ': ' + count).join(' · ');
+  const operational = $('activeLearningOperational');
+  if (operational) {
+    const rejected = (data?.rejections_by_reason || []).slice(0, 5)
+      .map(item => item.reason + ': ' + item.count).join(' · ');
+    const blocked = (data?.delivery_suppression_reasons || []).slice(0, 5)
+      .map(item => item.reason + ': ' + item.count).join(' · ');
+    operational.replaceChildren(
+      node('p', 'Evaluator: ' + (data?.diagnostic?.status || 'unknown') + ' · ' +
+        (data?.diagnostic?.message || 'No diagnostic message.'), 'question-history-meta'),
+      node('p', 'Learning worker jobs — ' + workerStatus +
+        (workerErrors ? ' · failed error codes — ' + workerErrors : '') +
+        (worker.failed_jobs_without_persisted_error_code ? ' · ' +
+          worker.failed_jobs_without_persisted_error_code + ' older failure(s) have no stored error code' : ''),
+        'question-history-meta'),
+      ...(rejected ? [node('p', 'Candidate rejection reasons — ' + rejected, 'question-history-meta')] : []),
+      ...(blocked ? [node('p', 'Delivery suppression reasons — ' + blocked, 'question-history-meta')] : []),
+    );
+  }
+  const decisions = $('activeLearningDecisions');
+  if (decisions) {
+    const rows = Array.isArray(data?.recent_decisions) ? data.recent_decisions.slice(0, 40) : [];
+    decisions.replaceChildren(...rows.map(row => {
+      const item = node('article', null, 'active-learning-decision');
+      item.append(node('strong', (row.decision || 'decision') + ' · ' + (row.reason || 'reason unavailable')));
+      const candidate = row.candidate || {};
+      const summaryText = candidate.question || candidate.expression || candidate.selected_type || '';
+      const score = row.score?.score == null ? '' : ' · score ' + row.score.score + ' / threshold ' + row.score.threshold;
+      item.append(node('p', (row.stage || 'stage') + (row.category ? ' · ' + row.category : '') +
+        score + (summaryText ? ' · ' + summaryText : '')));
+      const lineage = [row.question_id && 'question ' + row.question_id,
+        row.interaction_id && 'interaction ' + row.interaction_id].filter(Boolean).join(' · ');
+      item.append(node('p', time(row.created_at) + (row.partition ? ' · ' + row.partition + ' data' : '') +
+        (lineage ? ' · ' + lineage : ''), 'question-history-meta'));
+      return item;
+    }));
+    if (!rows.length) decisions.replaceChildren(node('p', 'No question decisions recorded in this period.', 'question-history-meta'));
+  }
+  const start = $('activeLearningStart');
+  const stop = $('activeLearningStop');
+  if (start) start.hidden = !!data?.training_active;
+  if (stop) stop.hidden = !data?.training_active;
+  const period = data?.training_active ? 'Training is active through ' + time(data.training_until) + '.' : 'Training is currently inactive.';
+  const target = summary.target_is_not_a_quota ? 'The 20–40% rate is a tuning target, not a quota.' : '';
+  setStatus('activeLearningStatus', period + ' ' +
+    (data?.diagnostic?.message || 'No active-learning diagnostic is available.') + ' ' + target +
+    ' Unanswered questions are not counted as negative feedback.', 'ready');
+}
+async function loadActiveLearningDiagnostics() {
+  if (!active || !authorized || diagnosticsLoading) return;
+  diagnosticsLoading = true;
+  const authEpoch = questionAuthEpoch;
+  try {
+    const data = await request('/active-learning/diagnostics?days=30&limit=60');
+    if (!active || !authorized || authEpoch !== questionAuthEpoch) return;
+    renderActiveLearningDiagnostics(data);
+  } catch (error) {
+    if (active && authorized && authEpoch === questionAuthEpoch)
+      setStatus('activeLearningStatus', error.message || 'Active-learning diagnostics are unavailable.', 'error');
+  } finally {
+    diagnosticsLoading = false;
+    if (active && authorized && authEpoch !== questionAuthEpoch) void loadActiveLearningDiagnostics();
+  }
+}
+async function setActiveLearningTraining(startTraining) {
+  const button = $(startTraining ? 'activeLearningStart' : 'activeLearningStop');
+  const authEpoch = questionAuthEpoch;
+  if (button) button.disabled = true;
+  try {
+    const result = await request(startTraining ? '/active-learning/training/start' : '/active-learning/training/stop', {
+      method: 'POST',
+      ...(startTraining ? {body: JSON.stringify({duration_days: 30})} : {}),
+    });
+    if (!active || !authorized || authEpoch !== questionAuthEpoch) return;
+    if (startTraining) {
+      setStatus('activeLearningStatus', 'Thirty-day training started. Layne evaluated ' +
+        (result.historical_interactions_evaluated || 0) + ' retained interactions, selected ' +
+        (result.interactions_with_selected_questions || 0) + ' for questions, created ' +
+        (result.questions_created_from_retained_history || 0) + ' distinct question(s), and found ' +
+        (result.questions_supported_by_existing_pending_items || 0) +
+        ' opportunities already covered by pending questions.', 'ready');
+    } else setStatus('activeLearningStatus', 'The active-learning training period has ended.', 'ready');
+    await loadActiveLearningDiagnostics();
+    if (tab === 'confirmations') await loadConfirmations(); else await loadQuestions(tab);
+  } catch (error) {
+    if (active && authorized && authEpoch === questionAuthEpoch)
+      setStatus('activeLearningStatus', error.message || 'Training settings could not be updated.', 'error');
+  } finally { if (button) button.disabled = false; }
 }
 function setTab(next) {
   const selectedTab = ['general', 'technical', 'vocal', 'confirmations'].includes(next) ? next : 'general';
@@ -223,6 +371,7 @@ function renderPendingQuestion(item) {
   actions.append(dismiss); card.append(actions); return card;
 }
 function questionHistoryLearningStatus(item) {
+  if (item?.status === 'rejected_internally') return 'Suppressed by Layne’s quality checks; not spoken';
   if (item?.status === 'dismissed') return 'Dismissed';
   if (item?.status === 'answer_deleted') return 'Answer removed';
   if (item?.status !== 'answered') return 'Learning status unavailable';
@@ -239,6 +388,7 @@ function renderQuestionHistory(item) {
   const actionView = ownerQuestionActionView();
   const card = node('article', null, 'question-history-item');
   card.append(node('h4', item.question));
+  card.append(node('p', 'Question ID: ' + item.id, 'question-history-meta'));
   if (item.excerpt) card.append(node('blockquote', `“${item.excerpt}”`));
   const statusLabel = questionHistoryLearningStatus(item);
   card.append(node('p', `${statusLabel} · updated ${time(item.updated_at)}`, 'question-history-meta'));
@@ -318,6 +468,7 @@ function renderQuestionHistory(item) {
 }
 async function loadQuestions(category = tab) {
   if (!active || !authorized || category === 'confirmations' || questionsLoading) return;
+  void loadActiveLearningDiagnostics();
   questionsLoading = true;
   const generation = ++questionGeneration;
   const view = {epoch: questionAuthEpoch, generation, category};
@@ -363,6 +514,7 @@ async function loadQuestions(category = tab) {
 }
 async function loadConfirmations() {
   if (!active || !authorized || confirmationsLoading) return;
+  void loadActiveLearningDiagnostics();
   confirmationsLoading = true;
   const generation = ++confirmationGeneration;
   setStatus('confirmationsShelfStatus', 'Loading existing Layne approvals…', 'loading');
@@ -420,12 +572,19 @@ async function loadConfirmations() {
     `${items.length} existing one-use approval${items.length === 1 ? '' : 's'} awaiting a decision.` :
     'No pending confirmations.', 'ready');
 }
-function load() { if (tab === 'confirmations') return loadConfirmations(); return loadQuestions(tab); }
+function load() {
+  void loadActiveLearningDiagnostics();
+  if (tab === 'confirmations') return loadConfirmations();
+  return loadQuestions(tab);
+}
 function setAuthorized(value) {
   if (!value || authorized !== !!value) { questionAuthEpoch++; questionGeneration++; confirmationGeneration++; }
   authorized = !!value;
   if (!authorized) {
     $('questionsPendingList')?.replaceChildren(); $('questionsHistoryList')?.replaceChildren();
+    $('activeLearningMetrics')?.replaceChildren(); $('activeLearningDaily')?.replaceChildren();
+    $('activeLearningOperational')?.replaceChildren(); $('activeLearningDecisions')?.replaceChildren();
+    setStatus('activeLearningStatus', 'Sign in as the owner to inspect active-learning diagnostics.', 'offline');
     $('confirmationsList')?.replaceChildren(); $('questionsEmpty').hidden = true; $('confirmationsEmpty').hidden = true;
     updateCounts({general: 0, technical: 0, vocal: 0, confirmations: 0});
     setStatus('questionsShelfStatus', 'Sign in with the owner account to load Layne’s private questions.', 'offline');
@@ -451,6 +610,8 @@ window.addEventListener('layne-question-tab', event => {
       ?.scrollIntoView({block: 'center', behavior: 'smooth'}), 120);
   }
 });
+document.getElementById('activeLearningStart')?.addEventListener('click', () => setActiveLearningTraining(true));
+document.getElementById('activeLearningStop')?.addEventListener('click', () => setActiveLearningTraining(false));
 document.addEventListener('visibilitychange', () => { if (active && !document.hidden) load(); });
 if (!$('questionsPage')?.hidden) start();
 const initialQuestionAuthEpoch = questionAuthEpoch;
