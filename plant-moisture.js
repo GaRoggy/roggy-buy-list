@@ -88,6 +88,15 @@ export function cardMarkup(view, index=0) {
   return '<article class="plant-moisture-card" data-series="'+index%3+'"><header class="plant-moisture-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+(plant.pot?' · Pot '+plant.pot:'')+'</span><h3>'+esc(plant.name)+'</h3><p>'+esc(battery)+typeNote+batteryTime+'</p>'+rating+'</div><div class="plant-moisture-latest">'+current+'</div></header><figure><figcaption>Soil moisture · last 4 days <small>10-minute intervals</small></figcaption>'+graphMarkup(view)+'<p class="plant-moisture-key-row">'+hint+'</p>'+basis+(empty?'<p class="plant-moisture-note">'+esc(empty)+'</p>':'')+movedNote+'</figure></article>';
 }
 
+export function moistureDeviceStatusMarkup(view){
+  const plant=plantTitle(view.name);
+  const status=view.unavailable?'Unavailable':view.stale?'Stale':view.current?'Reporting':'Awaiting reading';
+  const tone=view.unavailable?'offline':view.stale||!view.current?'stale':'online';
+  const battery=view.battery?fmtPercent(view.battery.value):'Not reported';
+  const last=view.current?dateMarkup(view.current.at):'Not reported';
+  return '<article class="device-environment-card"><header class="device-card-head"><div><span class="eyebrow">'+esc(roomLabel(view.room))+' · Soil sensor</span><h3>'+esc(plant.name)+'</h3></div><span class="device-status-badge '+tone+'">'+status+'</span></header><dl><div><dt>Battery</dt><dd>'+esc(battery)+'</dd></div><div><dt>Last reading</dt><dd>'+last+'</dd></div></dl></article>';
+}
+
 export function compactMoistureMarkup(view,index=0,scope='soil'){
   const plant=plantTitle(view.name);
   const value=view.current?fmtPercent(view.current.value):'—';
@@ -169,7 +178,7 @@ function render() {
     if(!visible){root.replaceChildren();continue;}
     const title=root.id==='homeLiveMoisture'?'<h3 class="plant-moisture-sr-only" id="homeLiveMoistureTitle">Soil moisture</h3>':'';
     const focused=document.activeElement,restore=root.contains?.(focused)?focused?.dataset?.moistureDetails:null;
-    const renderCard=root.id==='devicesLiveMoisture'?cardMarkup:compactMoistureMarkup;
+    const renderCard=root.id==='devicesLiveMoisture'?moistureDeviceStatusMarkup:compactMoistureMarkup;
     root.innerHTML=title+(views.length?views.map((view,index)=>renderCard(view,index,root.id)).join(''):'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':cache?'No live soil sensors are reporting.':'Loading live soil sensor data.')+'</p>');
     if(restore&&!soilDialog()?.open)[...(root.querySelectorAll?.('[data-moisture-details]')||[])].find(button=>button.dataset.moistureDetails===restore)?.focus({preventScroll:true});
   }
