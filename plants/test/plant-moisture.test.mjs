@@ -115,7 +115,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(sw,/"plant-moisture.js\?v=10"/);
   assert.match(sw,/"plant-moisture.css\?v=8"/);
   assert.match(sw,/"soil-timeseries-graph.mjs\?v=2"/);
-  assert.match(sw,/roggy-lists-v123/);
+  assert.match(sw,/roggy-lists-v124/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
