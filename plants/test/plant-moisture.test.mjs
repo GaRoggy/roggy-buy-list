@@ -113,9 +113,9 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
   assert.match(sw,/"plant-moisture.js\?v=10"/);
-  assert.match(sw,/"plant-moisture.css\?v=8"/);
+  assert.match(sw,/"plant-moisture.css\?v=9"/);
   assert.match(sw,/"soil-timeseries-graph.mjs\?v=2"/);
-  assert.match(sw,/roggy-lists-v124/);
+  assert.match(sw,/roggy-lists-v125/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -474,4 +474,10 @@ test('sensor theme mapping, gradient stops, and chart configuration are reusable
   assert.match(custom,/--soil-line-width:2\.5px/);
   assert.match(custom,/--soil-grid-color:#778899/);
   assert.match(custom,/Watering · 30%/);
+});
+
+test('Plants moisture shelf uses three readable desktop columns and stays viewport-bounded on mobile',async()=>{
+  const css=await readFile(new URL('../../plant-moisture.css',import.meta.url),'utf8');
+  assert.match(css,/#plantsLiveMoisture:not\(\[hidden\]\)\s*\{\s*position:relative;\s*left:50%;\s*width:min\(1200px,calc\(100vw - 40px\)\);\s*transform:translateX\(-50%\);/);
+  assert.match(css,/@media\(min-width:640px\)\s*and\s*\(max-width:940px\)\s*\{\s*#plantsLiveMoisture>\.plant-moisture-card:last-child:nth-child\(3\)\s*\{\s*grid-column:1\/-1;\s*justify-self:center;/);
 });

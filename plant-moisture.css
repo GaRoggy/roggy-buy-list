@@ -16,6 +16,19 @@
   gap:clamp(10px,1.45vw,18px);
   margin:16px 0 24px;
 }
+#plantsLiveMoisture:not([hidden]){
+  position:relative;
+  left:50%;
+  width:min(1200px,calc(100vw - 40px));
+  transform:translateX(-50%);
+}
+@media(min-width:640px) and (max-width:940px){
+  #plantsLiveMoisture>.plant-moisture-card:last-child:nth-child(3){
+    grid-column:1/-1;
+    justify-self:center;
+    width:min(100%,calc(50% - clamp(5px,.725vw,9px)));
+  }
+}
 #homeLiveMoisture>.plant-moisture-sr-only{position:absolute}
 #homeLiveMoisture>.plant-moisture-note,#plantsLiveMoisture>.plant-moisture-note{grid-column:1/-1}
 .plant-moisture-card{
