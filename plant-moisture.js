@@ -181,9 +181,12 @@ function renderEnvironment(owner){
 function render() {
   const visible = isOwner(), views = visible ? viewsOf() : [];
   placeDeviceMoisture();
+  const parking=document.getElementById('deviceMoistureParking');
+  const fallbackReady=Boolean(parking&&visible&&views.some(view=>view.room==='living_room'));
+  if(parking)parking.hidden=Boolean(livingRoom())||!fallbackReady;
   renderEnvironment(visible);
   for(const root of roots()){
-    const roomReady=root.id!=='devicesLiveMoisture'||Boolean(livingRoom());
+    const roomReady=root.id!=='devicesLiveMoisture'||Boolean(livingRoom())||fallbackReady;
     root.hidden = !visible||!roomReady;
     if(root.hidden){root.replaceChildren();continue;}
     const title=root.id==='homeLiveMoisture'?'<h3 class="plant-moisture-sr-only" id="homeLiveMoistureTitle">Soil moisture</h3>':'';
