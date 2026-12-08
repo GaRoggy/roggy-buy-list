@@ -1217,7 +1217,7 @@ async function addDriver(){
 $("driverForm").addEventListener("submit",e=>{if(e.submitter?.value==="cancel")return;e.preventDefault();addDriver().catch(e=>showErr(e,"driverStatus"));$("driverDialog").close();$("driverForm").reset()});
 $("closeDriverDetail").onclick=()=>$("driverDetailDialog").close();
 
-const REMINDER_TIME_ZONE="America/Chicago",REMINDER_PAST_DAYS=14,REMINDER_FUTURE_DAYS=180;
+const REMINDER_TIME_ZONE="America/Chicago",REMINDER_PAST_DAYS=180,REMINDER_FUTURE_DAYS=180;
 let reminderLastLoadedAt=null,reminderSyncStale=false,reminderLoading=false;
 function reminderZoneParts(value){
   const date=value instanceof Date?value:new Date(value);if(Number.isNaN(date.getTime()))return null;
@@ -1248,6 +1248,12 @@ function reminderDateTime(value){
   const date=value instanceof Date?value:new Date(value);if(Number.isNaN(date.getTime()))return "Time unavailable";
   return `${new Intl.DateTimeFormat("en-US",{timeZone:REMINDER_TIME_ZONE,month:"short",day:"numeric"}).format(date)} · ${reminderTime(date)}`;
 }
+function reminderSpokenText(title){
+  const core=String(title||"").trim().replace(/[.!?]+$/g,"");if(!core)return "";
+  if(/^(?:don't forget|remember to|make sure you|be sure to)\b/i.test(core))return `${core.charAt(0).toUpperCase()}${core.slice(1).replace(/\bmy\b/gi,"your")}.`;
+  const spoken=/^(?:bring|take|grab|pack|check|buy|call|water|clean|charge|review|back up|pick up|leave|put|return|email|text|pay|schedule|feed|lock|turn off|drop off)\b/i.test(core)?`Don't forget to ${core.charAt(0).toLowerCase()}${core.slice(1)}`:`Don't forget about ${core}`;
+  return spoken.replace(/\bmy\b/gi,"your")+".";
+}
 function reminderTimeRange(x){
   if(x?.all_day)return "All day";
   const start=new Date(x?.start_at);if(Number.isNaN(start.getTime()))return "Time unavailable";
@@ -1270,11 +1276,11 @@ async function loadReminders(){
   if(!isOwnerSession(session)){reminders=[];remindersLoaded=true;reminderSyncStale=false;$("reminderStatus").textContent="Sign in to view private reminders.";renderReminders();return}
   const bounds=reminderWindow();reminderLoading=true;
   if(!reminders.length)$("reminderStatus").textContent="Loading reminders…";else renderReminders();
-  const {data:r,error}=await sb.from("reminders").select("*").eq("user_id",session.user.id).eq("completed",false).is("cancelled_at",null).eq("hidden_locally",false).gte("start_at",bounds.from).lte("start_at",bounds.to).order("start_at",{ascending:true}).limit(500);
+  const {data:r,error}=await sb.from("reminders").select("*").eq("user_id",session.user.id).eq("hidden_locally",false).gte("start_at",bounds.from).lte("start_at",bounds.to).order("start_at",{ascending:true}).limit(500);
   if(version!==reminderSessionVersion)return;
   reminderLoading=false;remindersLoaded=true;
   if(error){reminderSyncStale=true;$("reminderStatus").textContent=reminders.length?"Sync unavailable · showing last synced reminders.":"Reminders are unavailable right now.";renderReminders();return}
-  reminders=(r||[]).filter(x=>!x.cancelled_at&&!x.hidden_locally&&!x.completed);reminderLastLoadedAt=new Date();reminderSyncStale=false;$("reminderStatus").textContent="";renderReminders();
+  reminders=(r||[]).filter(x=>!x.cancelled_at&&!x.hidden_locally&&(!x.completed||["delivered","expired","failed"].includes(x.lifecycle_status)));reminderLastLoadedAt=new Date();reminderSyncStale=false;$("reminderStatus").textContent="";renderReminders();
 }
 function emailQueueCutoff(){return new Date(Date.now()-EMAIL_QUEUE_WINDOW_DAYS*86400000).toISOString()}
 function emailQueueRoot(route){return route==="dashboard"?$("importantEmailList"):route==="finance"?$("financeEmailList"):$("mailQueueList")}
@@ -1394,12 +1400,14 @@ $("closeEmailDetail")?.addEventListener("click",()=>$("emailDetailDialog")?.clos
 
 function localDay(d){return new Date(d.getFullYear(),d.getMonth(),d.getDate())}
 function reminderRowsForView(){
-  const today=reminderTodayKey();return (reminders||[]).filter(x=>{const key=reminderDayKey(x);if(!key)return false;if(reminderView==="today")return key===today||(x.source!=="google_calendar"&&key<today);if(reminderView==="upcoming")return key>today;return true}).sort(reminderCompare);
+  const today=reminderTodayKey();return (reminders||[]).filter(x=>{const key=reminderDayKey(x);if(!key)return false;if(x.lifecycle_status==="cancelled")return reminderView==="history";if(reminderView==="today")return key===today||(x.source!=="google_calendar"&&key<today&&x.lifecycle_status!=="delivered");if(reminderView==="upcoming")return key>today&&x.lifecycle_status!=="delivered";if(reminderView==="history")return ["delivered","expired","failed"].includes(x.lifecycle_status)||key<today;return true}).sort(reminderCompare);
 }
-function reminderEmptyMessage(){return reminderView==="today"?"Nothing scheduled for today.":reminderView==="upcoming"?"No upcoming reminders.":"No reminders in the current window."}
+function reminderEmptyMessage(){return reminderView==="today"?"Nothing scheduled for today.":reminderView==="upcoming"?"No upcoming reminders.":reminderView==="history"?"No delivered or missed reminders.":"No reminders in the current window."}
+function reminderStatusLabel(x){if(x?.lifecycle_status==="pending"&&x.delivery_mechanism==="good_morning"&&reminderDayKey(x)<reminderTodayKey())return "Missed · pending recovery";const labels={pending:"Pending",delivering:"Being delivered",delivered:"Delivered · speaker accepted",cancelled:"Cancelled",failed:"Failed",expired:"Missed"};return labels[x?.lifecycle_status]||(x?.completed?"Completed":"Scheduled")}
+function reminderCreationLabel(x){return ({voice:"Voice",text:"Chat",website:"Website",imported:"Imported",system:"System"})[x?.creation_channel]||((x?.source==="google_calendar")?"Google Calendar":"Manual")}
 function reminderCard(x){
-  const location=x.location?`<small class="reminder-location">${esc(x.location)}</small>`:"",source=x.source==="google_calendar"?'<span class="calendar-badge">Calendar</span>':"";
-  return `<button type="button" class="reminder-card" data-reminder-id="${esc(x.id)}"><span class="reminder-body"><b>${esc(x.title||"Untitled reminder")}</b><span>${esc(reminderTimeRange(x))}</span>${location}</span>${source}</button>`;
+  const morning=x.delivery_mechanism==="good_morning",location=x.location?`<small class="reminder-location">${esc(x.location)}</small>`:"",route=morning?'<span class="reminder-route-badge">Good Morning</span>':x.source==="google_calendar"?'<span class="calendar-badge">Calendar</span>':"",status=morning?`<small class="reminder-status-badge status-${esc(x.lifecycle_status||"pending")}">${esc(reminderStatusLabel(x))}</small>`:"";
+  return `<button type="button" class="reminder-card" data-reminder-id="${esc(x.id)}"><span class="reminder-body"><b>${esc(x.title||"Untitled reminder")}</b><span>${esc(reminderTimeRange(x))}</span>${status}${location}</span>${route}</button>`;
 }
 function renderReminders(){
   const root=$("reminderList");if(!root)return;const rows=reminderRowsForView();
@@ -1409,8 +1417,9 @@ function renderReminders(){
   root.innerHTML=[...groups].map(([key,group])=>`<section class="reminder-day-group"><h3 class="reminder-day-heading">${esc(key<today&&reminderView==="today"?`OVERDUE · ${reminderDateLabel(key)}`:reminderDateLabel(key))}</h3><div class="reminder-day-items">${group.map(reminderCard).join("")}</div></section>`).join("");
 }
 function reminderDetails(x){
-  const calendar=x.source==="google_calendar",source=calendar?"Google Calendar · Read-only":"Manual reminder",location=x.location?`<div class="reminder-detail-row"><span>Location</span><b>${esc(x.location)}</b></div>`:"",description=x.description?`<div class="reminder-detail-description"><span>Description</span><p>${esc(x.description)}</p></div>`:"";
-  return `<div class="reminder-detail-source ${calendar?"calendar":"manual"}">${esc(source)}</div><div class="reminder-detail-row"><span>Date</span><b>${esc(reminderDateLabel(reminderDayKey(x)))}</b></div><div class="reminder-detail-row"><span>When</span><b>${esc(reminderTimeRange(x))}</b></div>${location}${description}${calendar?'<p class="reminder-detail-note">This event is controlled by Google Calendar. Changes made there will sync here automatically.</p>':'<div class="reminder-detail-actions"><button type="button" class="secondary" id="editManualReminder">Edit reminder</button><button type="button" class="primary reminder-complete" id="completeManualReminder">Mark complete</button></div>'}`;
+  const calendar=x.source==="google_calendar",morning=x.delivery_mechanism==="good_morning",routed=morning||x.delivery_mechanism==="timed",delivery=morning?"Good Morning routine":x.delivery_mechanism==="timed"?`At ${String(x.delivery_time||"").slice(0,5)} · ${x.time_zone||REMINDER_TIME_ZONE}`:"",source=calendar?"Google Calendar · Read-only":`Created via ${reminderCreationLabel(x)}`,location=x.location?`<div class="reminder-detail-row"><span>Location</span><b>${esc(x.location)}</b></div>`:"",description=x.description?`<div class="reminder-detail-description"><span>Description</span><p>${esc(x.description)}</p></div>`:"",spoken=x.spoken_text?`<div class="reminder-detail-description"><span>Spoken wording</span><p>${esc(x.spoken_text)}</p></div>`:"",status=routed?`<div class="reminder-detail-row"><span>Status</span><b>${esc(reminderStatusLabel(x))}</b></div><div class="reminder-detail-row"><span>Delivery</span><b>${esc(delivery)}</b></div><div class="reminder-detail-row"><span>Created via</span><b>${esc(reminderCreationLabel(x))}</b></div>${spoken}`:"";
+  const actions=calendar?'<p class="reminder-detail-note">This event is controlled by Google Calendar. Changes made there will sync here automatically.</p>':routed?`<div class="reminder-detail-actions">${["pending","failed"].includes(x.lifecycle_status||"pending")?'<button type="button" class="secondary" id="editManualReminder">Edit reminder</button><button type="button" class="danger" id="cancelMorningReminder">Cancel reminder</button>':""}</div>`:'<div class="reminder-detail-actions"><button type="button" class="secondary" id="editManualReminder">Edit reminder</button><button type="button" class="primary reminder-complete" id="completeManualReminder">Mark complete</button></div>';
+  return `<div class="reminder-detail-source ${calendar?"calendar":"manual"}">${esc(source)}</div><div class="reminder-detail-row"><span>Date</span><b>${esc(reminderDateLabel(reminderDayKey(x)))}</b></div><div class="reminder-detail-row"><span>When</span><b>${esc(reminderTimeRange(x))}</b></div>${status}${location}${description}${actions}`;
 }
 function reminderInputTime(value){
   const p=reminderZoneParts(value);return p?`${p.hour}:${p.minute}`:"09:00";
@@ -1433,22 +1442,51 @@ function showReminderEditor(x){
 async function saveManualReminder(previous){
   const {data:{session}}=await sb.auth.getSession();if(!isOwnerSession(session)||previous.source!=="manual")return;
   const title=$("reminderEditTitle").value.trim(),date=$("reminderEditDate").value,allDay=$("reminderEditAllDay").checked,start=$("reminderEditStart").value,end=$("reminderEditEnd").value;if(!title||!date||(!allDay&&!start)){return}
-  let startAt,endAt,startDate=null,endDate=null;
-  if(allDay){startDate=date;endDate=reminderDayOffset(date,1);startAt=reminderLocalToIso(date,"00:00");endAt=reminderLocalToIso(endDate,"00:00")}else{startAt=reminderLocalToIso(date,start);endAt=end?reminderLocalToIso(date,end):null;if(endAt&&new Date(endAt)<=new Date(startAt))return}
-  const updates={title,start_at:startAt,end_at:endAt,all_day:allDay,start_date:startDate,end_date:endDate,location:$("reminderEditLocation").value.trim()||null,description:$("reminderEditDescription").value.trim()||null};
+  const routed=["good_morning","timed"].includes(previous.delivery_mechanism);let startAt,endAt,startDate=null,endDate=null;
+  if(allDay){startDate=date;endDate=routed?date:reminderDayOffset(date,1);startAt=reminderLocalToIso(date,"00:00");endAt=routed?null:reminderLocalToIso(endDate,"00:00")}else{startAt=reminderLocalToIso(date,start);endAt=end?reminderLocalToIso(date,end):null;if(endAt&&new Date(endAt)<=new Date(startAt))return;if(routed){startDate=date;endDate=date}}
+  const updates={title,start_at:startAt,end_at:endAt,all_day:allDay,start_date:startDate,end_date:endDate,location:$("reminderEditLocation").value.trim()||null,description:$("reminderEditDescription").value.trim()||null,modification_history:[...(Array.isArray(previous.modification_history)?previous.modification_history:[]),{event:"modified",modified_at:new Date().toISOString(),source:"website",previous_title:previous.title||"",title,previous_date:reminderDayKey(previous),target_date:date}]};
+  if(routed)Object.assign(updates,{delivery_mechanism:allDay?"good_morning":"timed",delivery_time:allDay?null:start,time_zone:previous.time_zone||REMINDER_TIME_ZONE,spoken_text:reminderSpokenText(title),lifecycle_status:"pending",completed:false,cancelled_at:null,delivery_attempts:0,delivered_at:null,delivery_evidence:"unknown"});
   const {data,error}=await sb.from("reminders").update(updates).eq("id",previous.id).eq("user_id",session.user.id).eq("source","manual").select().single();if(error||!data)return;
   const index=reminders.findIndex(x=>String(x.id)===String(previous.id));if(index>=0)reminders[index]=data;await recordActivityEvent({event_id:`website:reminder:${previous.id}:updated:${Date.now()}`,event_type:"reminder_updated",category:"task",title:"A reminder was updated",summary:`${title} was updated.`,importance:.48,related_entity:String(previous.id),metadata:{source:"manual",all_day:allDay}});$("reminderDetailDialog").close();renderReminders();
 }
 function openReminderDetail(id){
   const reminder=reminders.find(x=>String(x.id)===String(id));if(!reminder)return;
   $("reminderDetailKicker").textContent=reminder.source==="google_calendar"?"CALENDAR EVENT":"REMINDER";$("reminderDetailTitle").textContent=reminder.title||"Reminder";$("reminderDetail").innerHTML=reminderDetails(reminder);$("reminderDetailDialog").dataset.reminderId=reminder.id;$("reminderDetailDialog").showModal();
-  const complete=$("completeManualReminder");if(complete)complete.onclick=()=>completeManualReminder(reminder.id);const edit=$("editManualReminder");if(edit)edit.onclick=()=>showReminderEditor(reminder);
+  const complete=$("completeManualReminder");if(complete)complete.onclick=()=>completeManualReminder(reminder.id);const edit=$("editManualReminder");if(edit)edit.onclick=()=>showReminderEditor(reminder);const cancel=$("cancelMorningReminder");if(cancel)cancel.onclick=()=>cancelMorningReminder(reminder.id);
 }
 async function completeManualReminder(id){
   const {data:{session}}=await sb.auth.getSession(),reminder=reminders.find(x=>String(x.id)===String(id));if(!reminder||reminder.source!=="manual"||!isOwnerSession(session))return;
   const button=$("completeManualReminder");if(button)button.disabled=true;const {error}=await sb.from("reminders").update({completed:true}).eq("id",id).eq("user_id",session.user.id).eq("source","manual");
   if(error){if(button){button.disabled=false;button.textContent="Could not complete"}return}await recordActivityEvent({event_id:`website:reminder:${id}:completed:${Date.now()}`,event_type:"reminder_completed",category:"task",title:"A reminder was completed",summary:`${reminder.title||"Reminder"} was marked complete.`,importance:.52,related_entity:String(id),metadata:{source:"manual"}});$("reminderDetailDialog").close();reminders=reminders.filter(x=>String(x.id)!==String(id));renderReminders();
 }
+async function cancelMorningReminder(id){
+  const {data:{session}}=await sb.auth.getSession(),reminder=reminders.find(x=>String(x.id)===String(id));if(!reminder||reminder.source!=="manual"||!["good_morning","timed"].includes(reminder.delivery_mechanism)||!isOwnerSession(session))return;
+  const button=$("cancelMorningReminder");if(button)button.disabled=true;const cancelledAt=new Date().toISOString();
+  const {data,error}=await sb.from("reminders").update({cancelled_at:cancelledAt,completed:true,lifecycle_status:"cancelled",modification_history:[...(Array.isArray(reminder.modification_history)?reminder.modification_history:[]),{event:"cancelled",cancelled_at:cancelledAt,source:"website"}]}).eq("id",id).eq("user_id",session.user.id).eq("source","manual").in("lifecycle_status",["pending","failed"]).select().maybeSingle();
+  if(error||!data){if(button){button.disabled=false;button.textContent="Could not cancel"}return}
+  $("reminderDetailDialog").close();const index=reminders.findIndex(x=>String(x.id)===String(id));if(index>=0)reminders[index]=data;renderReminders();
+  recordActivityEvent({event_id:`website:reminder:${id}:cancelled:${Date.now()}`,event_type:"reminder_cancelled",category:"task",title:"A morning reminder was cancelled",summary:`${reminder.title||"Reminder"} was cancelled.`,importance:.48,related_entity:String(id),metadata:{source:"website",delivery_mechanism:"good_morning"}}).catch(()=>{});
+}
+function openMorningReminderForm(){
+  const form=$("morningReminderForm");if(!form)return;form.reset();$("morningReminderDate").value=reminderDayOffset(reminderTodayKey(),1);$("morningReminderDelivery").value="good_morning";$("morningReminderTime").value="09:00";$("morningReminderTimeWrap").hidden=true;$("morningReminderTime").required=false;$("morningReminderStatus").textContent="";$("morningReminderDialog").showModal();$("morningReminderTitle").focus();
+}
+async function createWebsiteReminder(){
+  const {data:{session}}=await sb.auth.getSession();if(!isOwnerSession(session))throw new Error("Sign in with the owner account to save reminders.");
+  const title=$("morningReminderTitle").value.trim(),date=$("morningReminderDate").value,mechanism=$("morningReminderDelivery").value,time=$("morningReminderTime").value;
+  if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)||mechanism==="timed"&&!time)throw new Error("Enter reminder text, a date, and a time when using timed delivery.");
+  const isMorning=mechanism==="good_morning",startAt=reminderLocalToIso(date,isMorning?"00:00":time);if(!startAt)throw new Error("That local date or time could not be resolved.");
+  const randomId=globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(16).slice(2)}`,interaction=`website:${randomId}`;
+  const row={user_id:session.user.id,title:title.slice(0,500),start_at:startAt,end_at:null,all_day:isMorning,start_date:date,end_date:date,source:"manual",completed:false,cancelled_at:null,location:null,description:null,recurrence:null,hidden_locally:false,original_request:title,spoken_text:reminderSpokenText(title),time_zone:REMINDER_TIME_ZONE,delivery_mechanism:mechanism,delivery_time:isMorning?null:time,creation_channel:"website",originating_interaction_id:interaction,idempotency_key:interaction,lifecycle_status:"pending",delivery_attempts:0,delivery_evidence:"unknown",modification_history:[{event:"created",created_at:new Date().toISOString(),source:"website",original_request:title,temporal_expression:date,resolved_date:date,time_zone:REMINDER_TIME_ZONE,delivery_mechanism:mechanism,confidence:1,interaction_id:interaction}]};
+  const {data,error}=await sb.from("reminders").insert(row).select("*").single();if(error)throw error;
+  reminders=[...(reminders||[]).filter(x=>String(x.id)!==String(data.id)),data].sort(reminderCompare);reminderLastLoadedAt=new Date();renderReminders();$("morningReminderDialog").close();
+  const label=new Intl.DateTimeFormat("en-US",{timeZone:REMINDER_TIME_ZONE,weekday:"long",month:"long",day:"numeric",year:"numeric"}).format(new Date(`${date}T12:00:00Z`));$("reminderStatus").textContent=`Saved for ${label}.`;
+  recordActivityEvent({event_id:`website:reminder:${data.id}:created`,event_type:"reminder_created",category:"task",title:"A reminder was created",summary:`${title} · ${label}`,importance:.48,related_entity:String(data.id),metadata:{source:"website",delivery_mechanism:mechanism}}).catch(()=>{});
+}
+$("addMorningReminder")?.addEventListener("click",openMorningReminderForm);
+$("closeMorningReminder")?.addEventListener("click",()=>$("morningReminderDialog").close());
+$("cancelMorningReminderForm")?.addEventListener("click",()=>$("morningReminderDialog").close());
+$("morningReminderDelivery")?.addEventListener("change",()=>{const timed=$("morningReminderDelivery").value==="timed";$("morningReminderTimeWrap").hidden=!timed;$("morningReminderTime").required=timed;});
+$("morningReminderForm")?.addEventListener("submit",event=>{event.preventDefault();const button=$("saveMorningReminder"),status=$("morningReminderStatus");button.disabled=true;status.textContent="Saving…";createWebsiteReminder().catch(error=>{status.textContent=error?.message||"Could not save reminder."}).finally(()=>{button.disabled=false})});
 document.querySelectorAll(".reminder-tab").forEach(b=>b.onclick=()=>{reminderView=b.dataset.reminderView;document.querySelectorAll(".reminder-tab").forEach(z=>z.classList.toggle("active",z===b));renderReminders()});
 document.querySelectorAll(".front-door-view-tab").forEach(b=>b.onclick=()=>{frontDoorView=b.dataset.frontDoorView;renderFrontDoorEvents()});
 $("frontDoorAnalyze")?.addEventListener("click",analyzeFrontDoor);
@@ -1693,7 +1731,7 @@ function applyAuthSession(session){
 }
 async function finishOAuthRedirect(){const p=new URLSearchParams(location.search),code=p.get("code"),err=p.get("error_description")||p.get("error");if(err){$("status").textContent="Sign-in error: "+err;history.replaceState({},document.title,location.pathname);return}if(!code)return;const {data,error}=await sb.auth.exchangeCodeForSession(code);history.replaceState({},document.title,location.pathname);if(error){$("status").textContent="Sign-in error: "+error.message;applyAuthSession(null);return}applyAuthSession(data.session);$("status").textContent=""}
 async function updateAuth(){const {data:{session},error}=await sb.auth.getSession();if(error)showErr(error);if(session&&!isOwnerSession(session)){await sb.auth.signOut({scope:"local"});applyAuthSession(null);return null}applyAuthSession(session);return session}
-$("authBtn").onclick=async()=>{const {data:{session}}=await sb.auth.getSession();if(session){const {error}=await sb.auth.signOut({scope:"local"});if(error)showErr(error);else applyAuthSession(null);return}const {data,error}=await sb.auth.signInWithOAuth({provider:"github",options:{redirectTo:window.roggyOwnerAuthRedirectTo(),skipBrowserRedirect:true}});if(error){showErr(error);return}if(data?.url)window.location.assign(data.url);else $("status").textContent="Sign-in error: Supabase did not return an authorization URL."};
+$("authBtn").onclick=async()=>{const {data:{session}}=await sb.auth.getSession();if(session){await sb.rpc("finance_auth_revoke_current").catch(()=>{});lockBudget({remote:false});const {error}=await sb.auth.signOut({scope:"local"});if(error)showErr(error);else applyAuthSession(null);return}const {data,error}=await sb.auth.signInWithOAuth({provider:"github",options:{redirectTo:window.roggyOwnerAuthRedirectTo(),skipBrowserRedirect:true}});if(error){showErr(error);return}if(data?.url)window.location.assign(data.url);else $("status").textContent="Sign-in error: Supabase did not return an authorization URL."};
 sb.auth.onAuthStateChange((event,session)=>{if(session&&!isOwnerSession(session)){setTimeout(()=>sb.auth.signOut({scope:"local"}),0);applyAuthSession(null);return}applyAuthSession(session);if(!session)return;setTimeout(()=>{loadLists();loadEmailQueues().catch(()=>{});if(currentPage==="drivers")loadDrivers();if(currentPage==="reminders")loadReminders();if(typeof loadHomeTasks==="function")loadHomeTasks();if(currentPage==="budget"&&budgetUnlocked)loadBudgetData();if(currentPage==="digestibles")loadDigestibles()},0)});
 
 

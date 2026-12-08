@@ -2015,3 +2015,11 @@ html{background:#140a29!important}
 html[data-mode="dark"] .front-door-adaptation-card{background:color-mix(in srgb,var(--surface) 88%,var(--accent) 12%);color:var(--ink);border-color:var(--line)}
 html[data-mode="dark"] .front-door-adaptation-card small{color:#cbc7d1}
 @media(max-width:650px){.front-door-adaptation-head{display:grid}.front-door-group-review .front-door-review-action,.front-door-adaptation-card button{width:100%}}
+#remindersPage .reminder-subtabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.reminder-route-badge,.reminder-status-badge{display:inline-flex;width:max-content;max-width:100%;align-items:center;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:800;line-height:1.2}
+.reminder-route-badge{background:color-mix(in srgb,var(--accent) 18%,var(--surface));color:var(--ink)}
+.reminder-status-badge{background:color-mix(in srgb,var(--accent2) 14%,var(--surface));color:var(--ink)}
+.reminder-status-badge.status-delivered{background:color-mix(in srgb,#16a34a 18%,var(--surface))}
+.reminder-status-badge.status-failed,.reminder-status-badge.status-expired{background:color-mix(in srgb,#dc2626 15%,var(--surface))}
+#morningReminderDialog{max-width:min(92vw,520px);width:100%;border:1px solid var(--line);border-radius:24px;background:var(--surface);color:var(--ink);padding:20px;box-shadow:0 20px 80px rgba(0,0,0,.35)}
+#morningReminderDialog::backdrop{background:rgba(18,12,28,.58);backdrop-filter:blur(4px)}

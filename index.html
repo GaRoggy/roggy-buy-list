@@ -7,7 +7,7 @@
 <title>Roggy Lists</title>
 <script src="visualization-theme.js?v=1"></script>
 <link rel="manifest" href="manifest.json">
-<link rel="stylesheet" href="styles.css?v=131">
+<link rel="stylesheet" href="styles.css?v=132">
 <link rel="stylesheet" href="todos.css?v=61">
 <link rel="stylesheet" href="polish.css?v=109">
 <link rel="stylesheet" href="list-completion.css?v=1">
@@ -518,12 +518,14 @@
     <button class="reminder-tab active" data-reminder-view="today">Today</button>
     <button class="reminder-tab" data-reminder-view="upcoming">Upcoming</button>
     <button class="reminder-tab" data-reminder-view="all">All</button>
+    <button class="reminder-tab" data-reminder-view="history">History</button>
   </nav>
   <main class="reminder-main">
     <button id="remindersBackBtn" class="project-back" type="button">← Back to current page</button>
+    <div class="actions"><p class="reminder-note">Reminders appear in the existing Good Morning announcement.</p><button id="addMorningReminder" class="primary" type="button">Add morning reminder</button></div>
     <section id="reminderStatus" class="status" aria-live="polite"></section>
     <section id="reminderList" class="reminder-list"></section>
-    <p class="reminder-note">Calendar events are synced read-only. Manual reminders remain separate.</p>
+    <p class="reminder-note">Calendar events are synced read-only. Other manual reminders remain separate.</p>
   </main>
 </section>
 
@@ -664,6 +666,15 @@
 <dialog id="driverDetailDialog"><div class="detail-dialog"><div class="dialog-head"><h2>Observation</h2><button id="closeDriverDetail" class="plain">✕</button></div><div id="driverDetail"></div></div></dialog>
 
 <dialog id="reminderDetailDialog"><div class="detail-dialog reminder-detail-dialog"><div class="dialog-head"><div><span id="reminderDetailKicker" class="dialog-kicker">REMINDER</span><h2 id="reminderDetailTitle">Reminder</h2></div><button id="closeReminderDetail" class="plain" type="button" aria-label="Close reminder details">✕</button></div><div id="reminderDetail"></div></div></dialog>
+<dialog id="morningReminderDialog"><form method="dialog" id="morningReminderForm">
+  <div class="dialog-head"><div><span class="dialog-kicker">GOOD MORNING ROUTINE</span><h2>Add a reminder</h2></div><button id="closeMorningReminder" type="button" class="plain dialog-close" aria-label="Close">✕</button></div>
+  <label>What should Layne remind you about?<input id="morningReminderTitle" required maxlength="500" placeholder="Bring my flash drives to work"></label>
+  <div class="grid2"><label>Date<input id="morningReminderDate" type="date" required></label><label>Delivery<select id="morningReminderDelivery"><option value="good_morning">Good Morning routine</option><option value="timed">At a specific time</option></select></label></div>
+  <label id="morningReminderTimeWrap" hidden>Time<input id="morningReminderTime" type="time" value="09:00"></label>
+  <p id="morningReminderStatus" class="status" role="status" aria-live="polite"></p>
+  <div class="actions"><button id="cancelMorningReminderForm" type="button" class="secondary">Cancel</button><button id="saveMorningReminder" type="submit" value="default" class="primary">Save reminder</button></div>
+</form></dialog>
+
 <dialog id="frontDoorDetailDialog"><div class="detail-dialog front-door-detail-dialog"><div class="dialog-head"><div><span class="dialog-kicker">FRONT DOOR EVENT</span><h2 id="frontDoorDetailTitle">Front Door event</h2></div><button id="closeFrontDoorDetail" class="plain" type="button" aria-label="Close Front Door event details">✕</button></div><img id="frontDoorDetailImage" class="front-door-detail-image" alt="Front Door event snapshot" hidden><p id="frontDoorDetailImageStatus" class="quiet-state">Loading private snapshot…</p><button id="frontDoorDetailImageRetry" class="secondary front-door-image-retry" type="button" hidden>Retry snapshot</button><div id="frontDoorDetailMeta" class="front-door-detail-meta"></div><p id="frontDoorDetailDescription" class="front-door-detail-description"></p><div id="frontDoorDetailFacts"></div><div id="frontDoorDetailDiagnostics"></div><section id="cameraFeedbackPanel" class="camera-feedback-panel"></section><div class="front-door-detail-actions"><button id="frontDoorDetailRestore" type="button" class="secondary" hidden>Restore event</button><button id="frontDoorDetailDelete" type="button" class="danger">Move to Recently Deleted</button></div></div></dialog>
 <dialog id="networkIncidentDialog"><div class="detail-dialog network-incident-dialog"><div class="dialog-head"><div><span class="dialog-kicker">NETWORK INCIDENT</span><h2 id="networkIncidentTitle">Incident details</h2></div><button id="closeNetworkIncident" class="plain" type="button" aria-label="Close incident details">✕</button></div><div id="networkIncidentDetail"></div></div></dialog>
 <dialog id="plantDetailDialog" class="plant-detail-dialog" aria-labelledby="plantDetailTitle"><div id="plantDetailContent" class="plant-detail-content"></div></dialog>
@@ -680,7 +691,7 @@
 <script src="list-completion.js?v=1"></script>
 <script src="owner-auth-redirect.js?v=1"></script>
 <script src="front-door-evidence.js?v=3"></script>
-<script src="app.js?v=149"></script>
+<script src="app.js?v=150"></script>
 <script src="camera-feedback.js?v=1"></script>
 <script type="module" src="lighting-ui.js?v=4"></script>
 <script type="module" src="routines.js?v=2"></script>
