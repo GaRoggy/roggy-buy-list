@@ -19,14 +19,21 @@ test('Layne questions shelf is owner-scoped, asynchronous, bounded and connected
   assert.match(html,/id="questionsHistoryList"/);
   assert.match(html,/id="technicalQuestionsMetrics"/);
   assert.match(html,/id="confirmationsList"/);
-  assert.match(html,/questions-shelf\.js\?v=8/);
+  assert.match(html,/questions-shelf\.js\?v=9/);
   assert.match(html,/questions-shelf\.css\?v=5/);
+  assert.match(html,/<script src="vendor\/supabase-js-v2\.120\.0\.js"><\/script>/);
+  assert.doesNotMatch(html,/supabase-js@/);
+  assert.match(manifest,/vendor\/supabase-js-v2\.120\.0\.js/);
+  assert.match(manifest,/SUPABASE-JS-LICENSE\.txt/);
+  assert.match(worker,/vendor\/supabase-js-v2\.120\.0\.js/);
+  assert.match(worker,/roggy-lists-v127/);
   assert.match(manifest,/'questions-shelf\.js', 'questions-shelf\.css'/);
-  assert.match(worker,/questions-shelf\.js\?v=8/);
+  assert.match(worker,/questions-shelf\.js\?v=9/);
   assert.match(worker,/questions-shelf\.css\?v=5/);
   assert.match(app,/data-open-questions-confirmations/);
   assert.match(script,/session\.user\?\.id\s*!==\s*window\.ROGGY_OWNER_USER_ID/);
-  assert.match(script,/category=\$\{encodeURIComponent\(category\)\}/);
+  assert.ok(script.includes("category=' + encodeURIComponent(category) + '&limit=50'"),
+    'pending reads include the selected category and bounded page size');
   assert.match(script,/Object\.prototype\.hasOwnProperty\.call\(summary, key\)/,
     'missing runtime metrics are reported as unavailable instead of zero');
   assert.match(script,/Unavailable in the running LocalAgent diagnostics response/);

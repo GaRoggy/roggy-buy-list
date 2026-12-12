@@ -1,0 +1,5 @@
+Package: @supabase/supabase-js 2.120.0
+Source: https://registry.npmjs.org/@supabase/supabase-js/-/supabase-js-2.120.0.tgz
+npm integrity: sha512-OYTEJXaNElU3rx1lyIIsaA2kiGGN0yKDCWRhoYfL528hHyHAjiHaQw8Hulte+xRTaUkYLOCs2USyaGiL9xgRlA==
+Browser file: dist/umd/supabase.js (UMD global: window.supabase)
+License: MIT (see SUPABASE-JS-LICENSE.txt)

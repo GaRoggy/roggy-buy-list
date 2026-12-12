@@ -4,6 +4,9 @@ let authorized = false;
 let tab = 'general';
 let refreshTimer = null;
 let questionsLoading = false;
+let questionReloadRequested = false;
+const questionLastSuccessfulRead = new Map();
+let renderedQuestionCategory = null;
 let confirmationsLoading = false;
 let questionGeneration = 0;
 let questionAuthEpoch = 0;
@@ -253,7 +256,12 @@ async function setActiveLearningTraining(startTraining) {
 }
 function setTab(next) {
   const selectedTab = ['general', 'technical', 'vocal', 'confirmations'].includes(next) ? next : 'general';
-  if (selectedTab !== tab) { questionGeneration++; confirmationGeneration++; }
+  if (selectedTab !== tab) {
+    questionGeneration++; confirmationGeneration++;
+    $('questionsPendingList')?.replaceChildren(); $('questionsHistoryList')?.replaceChildren();
+    $('questionsEmpty').hidden = true;
+    renderedQuestionCategory = null;
+  }
   tab = selectedTab;
   document.querySelectorAll('[data-question-tab]').forEach(button => {
     const selected = button.dataset.questionTab === tab;
@@ -474,50 +482,86 @@ function renderQuestionHistory(item) {
   return card;
 }
 async function loadQuestions(category = tab) {
-  if (!active || !authorized || category === 'confirmations' || questionsLoading) return;
+  if (!active || !authorized || category === 'confirmations') return;
+  if (questionsLoading) {
+    questionReloadRequested = true;
+    setStatus('questionsShelfStatus', 'Waiting for the previous question read to finish…', 'loading');
+    return;
+  }
   void loadActiveLearningDiagnostics();
   questionsLoading = true;
   const generation = ++questionGeneration;
   const view = {epoch: questionAuthEpoch, generation, category};
-  setStatus('questionsShelfStatus', 'Loading questions…', 'loading');
-  const query = `status=pending&category=${encodeURIComponent(category)}&limit=50`;
-  const historyQuery = `status=history&category=${encodeURIComponent(category)}&limit=100`;
+  const lastSuccessfulRead = questionLastSuccessfulRead.get(category);
+  const hasVisibleLastRead = !!lastSuccessfulRead && renderedQuestionCategory === category;
+  setStatus('questionsShelfStatus', hasVisibleLastRead ? 'Refreshing questions…' : 'Loading questions…', 'loading');
+  if (hasVisibleLastRead && lastSuccessfulRead.pendingCount === 0) {
+    $('questionsEmpty').textContent = 'Checking for new questions…';
+  }
+  const query = 'status=pending&category=' + encodeURIComponent(category) + '&limit=50';
+  const historyQuery = 'status=history&category=' + encodeURIComponent(category) + '&limit=100';
   const [pendingResult, historyResult, confirmationsResult] = await Promise.allSettled([
-    request(`/questions?${query}`), request(`/questions?${historyQuery}`), request('/confirmations'),
+    request('/questions?' + query), request('/questions?' + historyQuery), request('/confirmations'),
   ]);
   questionsLoading = false;
   if (generation !== questionGeneration || !active || !authorized || tab !== category) {
-    if (active && authorized && tab === category) void loadQuestions(category);
+    const nextCategory = tab;
+    const reloadRequested = questionReloadRequested;
+    questionReloadRequested = false;
+    if (active && authorized && nextCategory !== 'confirmations' &&
+        (reloadRequested || nextCategory !== category)) void loadQuestions(nextCategory);
     return;
   }
+  questionReloadRequested = false;
   if (!await maySettleOwnerQuestionAction(view)) return;
   if (pendingResult.status === 'rejected' || historyResult.status === 'rejected') {
     const error = pendingResult.status === 'rejected' ? pendingResult.reason : historyResult.reason;
-    setStatus('questionsShelfStatus', error?.message || 'Layne’s question service is unavailable.', 'error');
+    const staleRead = questionLastSuccessfulRead.get(category);
+    const hasStaleView = !!staleRead && renderedQuestionCategory === category;
+    if (!hasStaleView) {
+      $('questionsPendingList').replaceChildren();
+      $('questionsHistoryList').replaceChildren();
+      $('questionsEmpty').hidden = true;
+    } else if (staleRead.pendingCount === 0) {
+      $('questionsEmpty').hidden = false;
+      $('questionsEmpty').textContent = 'The last successful read found no unanswered questions; this result may be stale.';
+    }
+    const detail = error?.message || 'Layne’s question service is unavailable.';
+    const staleDetail = hasStaleView ? ' Showing the last successful results from ' + time(staleRead.at) + '; they may be stale.' : '';
+    setStatus('questionsShelfStatus', detail + staleDetail, 'error');
     return;
   }
   const pending = pendingResult.value;
   const history = historyResult.value;
-  const pendingItems = Array.isArray(pending.items) ? pending.items : [];
-  const historyItems = Array.isArray(history.items) ? history.items : [];
+  if (!Array.isArray(pending?.items) || !Array.isArray(history?.items)) {
+    $('questionsPendingList').replaceChildren();
+    $('questionsHistoryList').replaceChildren();
+    $('questionsEmpty').hidden = true;
+    setStatus('questionsShelfStatus', 'Layne’s question service returned an invalid response. Nothing changed; refresh to try again.', 'error');
+    return;
+  }
+  const pendingItems = pending.items;
+  const historyItems = history.items;
   $('questionsPendingList').replaceChildren(...pendingItems.map(renderPendingQuestion));
   $('questionsEmpty').hidden = pendingItems.length > 0;
+  $('questionsEmpty').textContent = 'No unanswered questions.';
   $('questionsHistoryList').replaceChildren(...historyItems.map(renderQuestionHistory));
+  renderedQuestionCategory = category;
+  questionLastSuccessfulRead.set(category, {at: Date.now(), pendingCount: pendingItems.length});
   const metrics = $('technicalQuestionsMetrics');
   if (category === 'technical' && pending.technical_metrics) {
     const value = pending.technical_metrics;
-    metrics.textContent = `${value.questions_generated || 0} generated · ${value.answered || 0} answered · ${value.dismissed || 0} dismissed · ${value.event_labels_acquired || 0} event labels · ${value.preferences_learned || 0} preferences · ${value.recurring_failure_questions || 0} recurring issues · ${value.improvement_candidates_generated || 0} improvement candidates. No automation changes are applied; performance changes require measurement.`;
+    metrics.textContent = (value.questions_generated || 0) + ' generated · ' + (value.answered || 0) + ' answered · ' + (value.dismissed || 0) + ' dismissed · ' + (value.event_labels_acquired || 0) + ' event labels · ' + (value.preferences_learned || 0) + ' preferences · ' + (value.recurring_failure_questions || 0) + ' recurring issues · ' + (value.improvement_candidates_generated || 0) + ' improvement candidates. No automation changes are applied; performance changes require measurement.';
     metrics.hidden = false;
   } else if (metrics) metrics.hidden = true;
   if (pending.pending_counts) updateCounts(pending.pending_counts);
-  else updateCounts({[category]: pending.pending_count ?? pending.items?.length ?? 0});
+  else updateCounts({[category]: pending.pending_count ?? pendingItems.length});
   if (confirmationsResult.status === 'fulfilled') {
     const result = confirmationsResult.value;
     updateCounts({confirmations: result.total ?? result.items?.length ?? 0});
   }
-  setStatus('questionsShelfStatus', pendingItems.length ?
-    `${pendingItems.length} unanswered question${pendingItems.length === 1 ? '' : 's'}. Answer whenever convenient.` :
-    'No unanswered questions.', 'ready');
+  const readyStatus = pendingItems.length ? pendingItems.length + ' unanswered question' + (pendingItems.length === 1 ? '' : 's') + '. Answer whenever convenient.' : 'No unanswered questions.';
+  setStatus('questionsShelfStatus', readyStatus, 'ready');
 }
 async function loadConfirmations() {
   if (!active || !authorized || confirmationsLoading) return;
@@ -588,6 +632,7 @@ function setAuthorized(value) {
   if (!value || authorized !== !!value) { questionAuthEpoch++; questionGeneration++; confirmationGeneration++; }
   authorized = !!value;
   if (!authorized) {
+    questionLastSuccessfulRead.clear(); renderedQuestionCategory = null; questionReloadRequested = false;
     $('questionsPendingList')?.replaceChildren(); $('questionsHistoryList')?.replaceChildren();
     $('activeLearningMetrics')?.replaceChildren(); $('activeLearningDaily')?.replaceChildren();
     $('activeLearningOperational')?.replaceChildren(); $('activeLearningDecisions')?.replaceChildren();
