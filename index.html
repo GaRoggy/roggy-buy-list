@@ -27,8 +27,8 @@
 <body>
 <div class="mountain-scene" aria-hidden="true"><img class="mountain-panorama" src="assets/mountain-panorama.jpg" alt="" draggable="false"></div>
 <header>
-  <label class="header-menu" for="moreToggle" aria-label="Open menu">☰</label>
-  <div class="header-title"><h1 id="pageTitle">Buy List</h1><p id="pageSubtitle">Needs first. Luxuries later.</p></div>
+  <button type="button" id="shelvesToggle" class="header-menu" aria-label="Shelves menu" aria-controls="shelvesDrawer" aria-expanded="false">☰</button>
+  <div class="header-title"><h1 id="pageTitle" tabindex="-1">Buy List</h1><p id="pageSubtitle">Needs first. Luxuries later.</p></div>
   <div class="header-actions"><button id="authBtn" class="auth-btn">Sign in</button><button id="backupBtn" class="icon-btn" aria-label="Backup">⇩</button></div>
 </header>
 
@@ -36,12 +36,12 @@
 
 <input id="moreToggle" class="drawer-toggle" type="checkbox" hidden>
 <label class="drawer-backdrop" for="moreToggle" aria-label="Close menu"></label>
-<aside class="side-drawer" aria-label="Shelves navigation">
+<aside id="shelvesDrawer" class="side-drawer" aria-label="Shelves navigation" inert>
   <div class="drawer-head">
     <div class="drawer-head-copy"><b>Shelves</b><span>Jump anywhere in Roggy.</span></div>
     <div class="drawer-head-actions">
       <button id="drawerCollapseAll" class="drawer-collapse-all" type="button" hidden>Collapse</button>
-      <label for="moreToggle" class="drawer-close" aria-label="Close shelves" tabindex="0">✕</label>
+      <button type="button" id="shelvesClose" class="drawer-close" style="border:0" aria-label="Close shelves">✕</button>
     </div>
   </div>
 
@@ -54,9 +54,9 @@
       <span class="drawer-category-meta"><span class="drawer-category-count">3</span><span class="drawer-category-chevron" aria-hidden="true">⌄</span></span>
     </button>
     <div id="drawerEveryday" class="drawer-category-items" hidden>
-      <button class="page-tab drawer-page-tab" data-page="reminders" onclick="document.getElementById('moreToggle').checked=false"><span>Reminders</span></button>
-      <button class="page-tab drawer-page-tab" data-page="groceries" onclick="document.getElementById('moreToggle').checked=false"><span>Groceries</span></button>
-      <button class="page-tab drawer-page-tab" data-page="projects" onclick="document.getElementById('moreToggle').checked=false"><span>Projects</span></button>
+      <button class="page-tab drawer-page-tab" data-page="reminders"><span>Reminders</span></button>
+      <button class="page-tab drawer-page-tab" data-page="groceries"><span>Groceries</span></button>
+      <button class="page-tab drawer-page-tab" data-page="projects"><span>Projects</span></button>
     </div>
   </section>
 
@@ -69,9 +69,9 @@
       <span class="drawer-category-meta"><span class="drawer-category-count">3</span><span class="drawer-category-chevron" aria-hidden="true">⌄</span></span>
     </button>
     <div id="drawerInboxMoney" class="drawer-category-items" hidden>
-      <button class="page-tab drawer-page-tab" data-page="mail" onclick="document.getElementById('moreToggle').checked=false"><span>Mail</span><span id="mailNavCount" class="mail-nav-count" hidden></span></button>
-      <button class="page-tab drawer-page-tab" data-page="budget" onclick="document.getElementById('moreToggle').checked=false"><span>Finance</span></button>
-      <button class="page-tab drawer-page-tab" data-page="dough" onclick="document.getElementById('moreToggle').checked=false"><span>Dough</span></button>
+      <button class="page-tab drawer-page-tab" data-page="mail"><span>Mail</span><span id="mailNavCount" class="mail-nav-count" hidden></span></button>
+      <button class="page-tab drawer-page-tab" data-page="budget"><span>Finance</span></button>
+      <button class="page-tab drawer-page-tab" data-page="dough"><span>Dough</span></button>
     </div>
   </section>
 
@@ -84,10 +84,10 @@
       <span class="drawer-category-meta"><span class="drawer-category-count">4</span><span class="drawer-category-chevron" aria-hidden="true">⌄</span></span>
     </button>
     <div id="drawerSystem" class="drawer-category-items" hidden>
-      <button class="page-tab drawer-page-tab" data-page="network" onclick="document.getElementById('moreToggle').checked=false"><span>Network</span></button>
-      <button class="page-tab drawer-page-tab" data-page="routines" onclick="document.getElementById('moreToggle').checked=false"><span>Routines</span></button>
-      <button class="page-tab drawer-page-tab" data-page="pc-health" onclick="document.getElementById('moreToggle').checked=false"><span>PC Health</span></button>
-      <button class="page-tab drawer-page-tab" data-page="front-door" onclick="document.getElementById('moreToggle').checked=false"><span>Camera</span></button>
+      <button class="page-tab drawer-page-tab" data-page="network"><span>Network</span></button>
+      <button class="page-tab drawer-page-tab" data-page="routines"><span>Routines</span></button>
+      <button class="page-tab drawer-page-tab" data-page="pc-health"><span>PC Health</span></button>
+      <button class="page-tab drawer-page-tab" data-page="front-door"><span>Camera</span></button>
     </div>
   </section>
 
@@ -100,10 +100,10 @@
       <span class="drawer-category-meta"><span class="drawer-category-count">4</span><span class="drawer-category-chevron" aria-hidden="true">⌄</span></span>
     </button>
     <div id="drawerLayneData" class="drawer-category-items" hidden>
-      <button class="page-tab drawer-page-tab" data-page="ai" onclick="document.getElementById('moreToggle').checked=false"><span>Local AI</span></button>
-      <button class="page-tab drawer-page-tab" data-page="questions" onclick="document.getElementById('moreToggle').checked=false"><span>Layne’s Questions</span><span id="layneQuestionsCount" class="questions-nav-count" hidden></span></button>
-      <button class="page-tab drawer-page-tab" data-page="drivers" onclick="document.getElementById('moreToggle').checked=false"><span>Bad Drivers</span></button>
-      <button class="page-tab drawer-page-tab" data-page="digestibles" onclick="document.getElementById('moreToggle').checked=false"><span>Digestibles</span></button>
+      <button class="page-tab drawer-page-tab" data-page="ai"><span>Local AI</span></button>
+      <button class="page-tab drawer-page-tab" data-page="questions"><span>Layne’s Questions</span><span id="layneQuestionsCount" class="questions-nav-count" hidden></span></button>
+      <button class="page-tab drawer-page-tab" data-page="drivers"><span>Bad Drivers</span></button>
+      <button class="page-tab drawer-page-tab" data-page="digestibles"><span>Digestibles</span></button>
     </div>
   </section>
 
@@ -116,8 +116,8 @@
       <span class="drawer-category-meta"><span class="drawer-category-count">2</span><span class="drawer-category-chevron" aria-hidden="true">⌄</span></span>
     </button>
     <div id="drawerTracking" class="drawer-category-items" hidden>
-      <button class="page-tab drawer-page-tab" data-page="health" onclick="document.getElementById('moreToggle').checked=false"><span>Garmin</span></button>
-      <button class="page-tab drawer-page-tab" data-page="plants" onclick="document.getElementById('moreToggle').checked=false"><span>Plants</span></button>
+      <button class="page-tab drawer-page-tab" data-page="health"><span>Garmin</span></button>
+      <button class="page-tab drawer-page-tab" data-page="plants"><span>Plants</span></button>
     </div>
   </section>
 
@@ -691,7 +691,7 @@
 <script src="list-completion.js?v=1"></script>
 <script src="owner-auth-redirect.js?v=1"></script>
 <script src="front-door-evidence.js?v=3"></script>
-<script src="app.js?v=150"></script>
+<script src="app.js?v=151"></script>
 <script src="camera-feedback.js?v=1"></script>
 <script type="module" src="lighting-ui.js?v=4"></script>
 <script type="module" src="routines.js?v=2"></script>
@@ -708,5 +708,5 @@
 <script type="module" src="ai-ui.js?v=50"></script>
 <script type="module" src="voice-history.js?v=3"></script>
 <script type="module" src="questions-shelf.js?v=9"></script>
-<script src="polish.js?v=109"></script>
+<script src="polish.js?v=110"></script>
 </body></html>

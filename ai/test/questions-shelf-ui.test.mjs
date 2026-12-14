@@ -26,7 +26,7 @@ test('Layne questions shelf is owner-scoped, asynchronous, bounded and connected
   assert.match(manifest,/vendor\/supabase-js-v2\.120\.0\.js/);
   assert.match(manifest,/SUPABASE-JS-LICENSE\.txt/);
   assert.match(worker,/vendor\/supabase-js-v2\.120\.0\.js/);
-  assert.match(worker,/roggy-lists-v127/);
+  assert.match(worker,/const CACHE='roggy-lists-v\d+';/);
   assert.match(manifest,/'questions-shelf\.js', 'questions-shelf\.css'/);
   assert.match(worker,/questions-shelf\.js\?v=9/);
   assert.match(worker,/questions-shelf\.css\?v=5/);

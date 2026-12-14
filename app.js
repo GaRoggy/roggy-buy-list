@@ -70,6 +70,14 @@ function restoreDrawerCategoryState(){
   setDrawerCategoryState(group,open,{persist:false});
  });
 }
+function setShelvesOpen(open,focusTarget){
+ const flag=$("moreToggle"),trigger=$("shelvesToggle"),drawer=$("shelvesDrawer");
+ if(!flag||!trigger||!drawer)return;
+ flag.checked=open;
+ trigger.setAttribute("aria-expanded",String(open));
+ drawer.inert=!open;
+ if(focusTarget)$(focusTarget)?.focus({preventScroll:true});
+}
 function initDrawerCategories(){
  restoreDrawerCategoryState();
  drawerGroups().forEach(group=>{
@@ -78,13 +86,19 @@ function initDrawerCategories(){
   toggle.onclick=()=>setDrawerCategoryState(group,toggle.getAttribute("aria-expanded")!=="true");
  });
  const collapse=$("drawerCollapseAll"),more=$("moreToggle");
+ $("shelvesToggle").onclick=()=>setShelvesOpen(!more.checked,more.checked?"shelvesToggle":"shelvesClose");
+ $("shelvesClose").onclick=()=>setShelvesOpen(false,"shelvesToggle");
+ more.addEventListener("change",()=>setShelvesOpen(more.checked,more.checked?"shelvesClose":"shelvesToggle"));
+ setShelvesOpen(more.checked);
  if(collapse)collapse.onclick=()=>{
+  const restoreFocus=document.activeElement===collapse;
   drawerGroups().forEach(group=>setDrawerCategoryState(group,false,{persist:false}));
   saveDrawerGroups();refreshDrawerCollapseControl();
+  if(restoreFocus)drawerGroups()[0]?.querySelector(".drawer-category-toggle")?.focus();
  };
  document.addEventListener("keydown",event=>{
-  if(event.key!=="Escape"||!more?.checked)return;
-  more.checked=false;
+  if(event.key!=="Escape"||!more.checked||document.querySelector("dialog[open]"))return;
+  setShelvesOpen(false,"shelvesToggle");
  });
 }
 function syncPageNavigation(page=currentPage){
@@ -1650,7 +1664,7 @@ function setPage(page){
  else if(page==="pc-health"){ $("pageTitle").textContent="PC Health";$("pageSubtitle").textContent="Read-only resource evidence.";$("addBtn").style.display="none";window.renderPcHealthPage?.() }
  else if(page==="budget"){ $("pageTitle").textContent="Finance";$("pageSubtitle").textContent="Private financial dashboard.";$("addBtn").style.display="none";lockBudget() }
  else if(page==="groceries"){currentView="active";document.querySelectorAll(".sub-tab").forEach(z=>z.classList.toggle("active",z.dataset.view==="active"));renderLists()}
- $("moreToggle").checked=false;
+ if($("moreToggle").checked)setShelvesOpen(false,"pageTitle");
  refreshActiveLists();
  window.dispatchEvent(new CustomEvent("roggy-page",{detail:{page}}));
 }
@@ -1898,7 +1912,7 @@ applyAppearance();
 document.querySelectorAll(".color-choice").forEach(b=>b.onclick=()=>{localStorage.setItem(THEME_KEY,b.dataset.theme);applyAppearance()});
 document.querySelectorAll(".size-choice").forEach(b=>b.onclick=()=>{localStorage.setItem(UI_SIZE_KEY,b.dataset.size);applyAppearance()});
 document.querySelectorAll(".mode-choice").forEach(b=>b.onclick=()=>{localStorage.setItem(COLOR_MODE_KEY,b.dataset.mode);applyAppearance()});
-$("settingsShelfBtn").onclick=()=>{$("moreToggle").checked=false;$("settingsToggle").checked=true};
+$("settingsShelfBtn").onclick=()=>{setShelvesOpen(false);$("settingsToggle").checked=true;$("themeBrightness")?.focus({preventScroll:true})};
 
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 updateAuth().then(async session=>{if(isOwnerSession(session)){await loadLists();if(typeof loadHomeTasks==="function")await loadHomeTasks();const params=new URLSearchParams(location.search);if(params.get("page")==="front-door"){frontDoorDeepLinkKey=params.get("event")||params.get("event_key")||"";setPage("front-door")}}if(currentPage==="reminders")setPage("home")});
@@ -1906,7 +1920,6 @@ updateAuth().then(async session=>{if(isOwnerSession(session)){await loadLists();
 /* UX pass v72 */
 document.addEventListener("keydown",e=>{
  if(e.key==="Escape"){
-   if($("moreToggle"))$("moreToggle").checked=false;
    if($("settingsToggle"))$("settingsToggle").checked=false;
    document.querySelectorAll("dialog[open]").forEach(d=>d.close());
  }

@@ -1,7 +1,6 @@
 /* Roggy Lists interaction polish v109 */
 (()=>{
   const root=document.documentElement;
-  const drawer=document.getElementById("moreToggle");
   const settings=document.getElementById("settingsToggle");
 
   // Keep a scrolled-state hook for header contrast without recalculating layout.
@@ -9,18 +8,12 @@
   syncScroll();
   addEventListener("scroll",syncScroll,{passive:true});
 
-  // Any working shelf destination should close the drawer automatically.
-  document.querySelectorAll(".side-drawer .drawer-page-tab:not(:disabled)").forEach(btn=>{
-    btn.addEventListener("click",()=>{ if(drawer) drawer.checked=false; });
-  });
-
   // Escape always backs out of transient UI before doing anything else.
   addEventListener("keydown",e=>{
     if(e.key!== "Escape") return;
     const openDialog=[...document.querySelectorAll("dialog[open]")].at(-1);
     if(openDialog){ openDialog.close(); return; }
     if(settings?.checked){ settings.checked=false; return; }
-    if(drawer?.checked){ drawer.checked=false; }
   });
 
   // Keep aria-current synchronized with visual tab state.
