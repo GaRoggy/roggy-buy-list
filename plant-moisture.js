@@ -311,6 +311,26 @@ function loadingMarkup(){
     ).join('')+'</div>';
 }
 
+function moistureConnectionDiagnostic(error,elapsedMs){
+  const status=Number.isInteger(error?.status)&&error.status>=100&&error.status<=599?error.status:null;
+  let category='Request failed';
+  if(status===401)category='Authentication required';
+  else if(status===403)category='Access denied';
+  else if(status===404)category='Route not found';
+  else if(status===408||status===504||error?.name==='AbortError'||error?.name==='TimeoutError')category='Timed out';
+  else if(status===503)category='Service unavailable';
+  else if(error?.name==='TypeError'||!status)category='Network or bridge unavailable';
+  else if(status)category='HTTP error';
+  return {category,status,elapsedMs:Math.max(0,Math.round(elapsedMs/100)*100)};
+}
+
+function moistureConnectionDetails(diagnostic){
+  if(!diagnostic)return '';
+  const elapsed=(diagnostic.elapsedMs/1000).toFixed(1);
+  const status=diagnostic.status?'; HTTP '+diagnostic.status:'';
+  return '<details class="plant-moisture-connection-details"><summary>Connection details</summary><p>'+esc(diagnostic.category+status+' · '+elapsed+' s')+'</p></details>';
+}
+
 function openMoistureDetails(event,root){
   const trigger=event.target.closest?.('[data-moisture-details]');
   if(!trigger||!isOwner())return;
@@ -369,7 +389,7 @@ function render() {
     const roomViews=isDeviceRoom?livingRoomViews:views;
     const renderCard=isDeviceRoom?moistureDeviceStatusMarkup:compactMoistureMarkup;
     const animate=roomViews.length>0&&!root.dataset?.soilGraphsReady;
-    root.innerHTML=title+(roomViews.length?roomViews.map((view,index)=>isDeviceRoom?renderCard(view,index,root.id):renderCard(view,index,root.id,animate)).join(''):!cache?.failed&&!cache?loadingMarkup():'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':'No live soil sensors are reporting.')+'</p>');
+    root.innerHTML=title+(roomViews.length?roomViews.map((view,index)=>isDeviceRoom?renderCard(view,index,root.id):renderCard(view,index,root.id,animate)).join(''):!cache?.failed&&!cache?loadingMarkup():'<p class="plant-moisture-note" role="status">'+(cache?.failed?'Live soil sensor data is unavailable right now.':'No live soil sensors are reporting.')+'</p>'+(cache?.failed?moistureConnectionDetails(cache.diagnostic):''));
     if(roomViews.length&&!isDeviceRoom&&root.dataset)root.dataset.soilGraphsReady='true';
     if(restore&&!soilDialog()?.open)[...(root.querySelectorAll?.('[data-moisture-details]')||[])].find(button=>button.dataset.moistureDetails===restore)?.focus({preventScroll:true});
   }
@@ -396,6 +416,7 @@ async function refresh() {
       const abort=()=>attemptController.abort();
       job.controller.signal.addEventListener('abort',abort,{once:true});
       const timer=setTimeout(abort,8500);
+      const requestStarted=performance.now();
       try{
         const result=await transport.fetch('/api/plants/moisture',{timeoutMs:8500,signal:attemptController.signal});
         if(!current())return;
@@ -406,7 +427,8 @@ async function refresh() {
       }catch(error){
         if(!current())return;
         const transient=transientMoistureError(error);
-        cache=error?.status===401||error?.status===403 ? {failed:true} : cache?.sensors ? {...cache,retained:true} : attempt===0&&transient ? null : {failed:true};
+        const diagnostic=moistureConnectionDiagnostic(error,performance.now()-requestStarted);
+        cache=error?.status===401||error?.status===403 ? {failed:true,diagnostic} : cache?.sensors ? {...cache,retained:true,diagnostic} : attempt===0&&transient ? null : {failed:true,diagnostic};
         if(attempt!==0||!transient)break;
         if(cache?.retained){render();window.renderPlantShelfLiveSummary?.();}
       }finally{

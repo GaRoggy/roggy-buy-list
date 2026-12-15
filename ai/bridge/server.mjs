@@ -151,6 +151,11 @@ function smartHomeRequest(reqUrl, requestMethod = null) {
   const path = parsed.pathname.slice(SMART_HOME_PREFIX.length) || '/diagnostics';
   if (path === '/diagnostics') return { kind: 'diagnostics', method: 'GET' };
   if (path === '/commands') return { kind: 'proxy', method: 'POST', path: '/api/commands', search: parsed.search };
+  if (path === '/api/plants/moisture') {
+    if (requestMethod !== 'GET') throw new AIError('METHOD_NOT_ALLOWED', 405);
+    if (parsed.search) throw new AIError('SMART_HOME_QUERY_INVALID', 400);
+    return { kind: 'proxy', method: 'GET', path: '/api/plants/moisture', search: '' };
+  }
   if (path === '/api/voice-settings') {
     if (!['GET', 'POST'].includes(requestMethod)) throw new AIError('METHOD_NOT_ALLOWED', 405);
     return { kind: 'proxy', method: requestMethod, path };

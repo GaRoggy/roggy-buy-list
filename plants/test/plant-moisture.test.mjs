@@ -121,7 +121,7 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.ok(html.indexOf('visualization-theme.js')<html.indexOf('styles.css'));
   assert.equal(html.match(/href="plant-moisture.css\?v=10"/g).length,1);
   assert.equal(html.match(/href="lighting.css\?v=2"/g).length,1);
-  assert.equal(html.match(/src="plant-moisture.js\?v=11"/g).length,1);
+  assert.equal(html.match(/src="plant-moisture.js\?v=12"/g).length,1);
   assert.match(css,/--soil-coral:var\(--status-watering,#FB7185\)/i);
   assert.match(css,/\.plant-moisture-threshold\{stroke:var\(--soil-threshold-color/);
   for(const f of ['plant-moisture.js','plant-moisture.css','plant-moisture-model.mjs','soil-timeseries-graph.mjs']){assert.ok(sw.includes(f));assert.ok(files.includes(f));}
@@ -129,10 +129,10 @@ test('actual site includes one Home, one Plants, and one Devices mount, one shar
   assert.match(html,/<p id="homeDate"><\/p><p id="homeEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<section id="devicesEnvironmentReadings"[^>]*hidden>/);
   assert.match(html,/<dialog id="soilMoistureDialog"[^>]+aria-labelledby="soilMoistureDialogTitle"/);
-  assert.match(sw,/"plant-moisture.js\?v=11"/);
+  assert.match(sw,/"plant-moisture.js\?v=12"/);
   assert.match(sw,/"plant-moisture.css\?v=10"/);
   assert.match(sw,/"soil-timeseries-graph.mjs\?v=3"/);
-  assert.match(sw,/roggy-lists-v126/);
+  assert.match(sw,/roggy-lists-v128/);
 });
 
 test('owner gate opens real endpoint once for both views, clears data and ignores late results on sign-out',async()=>{
@@ -148,11 +148,11 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
   const plants=Object.assign(node(false),{addEventListener:(type,fn)=>plantTriggers.set(type,fn)}), devices=Object.assign(node(false),{id:'devicesLiveMoisture'}), home=Object.assign(node(true),{id:'homeLiveMoisture'});
   const homeClimate=Object.assign(node(true),{id:'homeEnvironmentReadings'}), devicesClimate=Object.assign(node(false),{id:'devicesEnvironmentReadings'});
   globalThis.window={addEventListener:(event,fn)=>listeners.set(event,fn),roggyLights:{allowed:()=>signedIn,fetch:(path,options)=>new Promise(resolve=>requests.push({path,options,resolve}))}};
-  let living={append(root){root.parentElement=this;}};
+  let living={querySelector(){return null;},append(root){root.parentElement=this;}};
   const roomList={},parking={hidden:true,append(root){root.parentElement=this;}};
   let notifyRoomChange;
   globalThis.MutationObserver=class {constructor(cb){notifyRoomChange=cb;} observe(target){assert.equal(target,roomList);}};
-  globalThis.document={hidden:false,getElementById:id=>id==='smart-room-living_room'?living:id==='deviceRooms'?roomList:id==='deviceMoistureParking'?parking:id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:id==='homeLiveMoisture'?home:id==='homeEnvironmentReadings'?homeClimate:id==='devicesEnvironmentReadings'?devicesClimate:id==='soilMoistureDialog'?dialog:null,addEventListener:()=>{}};
+  globalThis.document={hidden:false,getElementById:id=>id==='smart-room-living_room'?living:id==='deviceRooms'?roomList:id==='deviceMoistureParking'?parking:id==='plantsLiveMoisture'?plants:id==='devicesLiveMoisture'?devices:id==='homeLiveMoisture'?home:id==='homeEnvironmentReadings'?homeClimate:id==='devicesEnvironmentReadings'?devicesClimate:id==='soilMoistureDialog'?dialog:null,createElement:tag=>({tagName:tag,dataset:{},children:[],append(...items){this.children.push(...items);for(const item of items)if(item&&typeof item==='object')item.parentElement=this;},querySelector(){return null;}}),addEventListener:()=>{}};
   const drain=()=>new Promise(resolve=>setImmediate(resolve));
   try{
     await import('../../plant-moisture.js?mount=synthetic');
@@ -184,14 +184,14 @@ test('owner gate opens real endpoint once for both views, clears data and ignore
     assert.equal((devices.innerHTML.match(/class="device-environment-card"/g)||[]).length,3);
     assert.match(devices.innerHTML,/Reporting/);
     assert.match(devices.innerHTML,/Awaiting reading/);
-    assert.equal(devices.parentElement,living);
+    assert.equal(devices.parentElement.parentElement,living);
     living=null; notifyRoomChange();
     assert.equal(devices.parentElement,parking);
-    assert.ok(!parking.hidden);
-    assert.ok(!devices.hidden);
-    assert.match(devices.innerHTML,/Reporting/);
-    living={append(root){root.parentElement=this;}}; notifyRoomChange();
-    assert.equal(devices.parentElement,living);
+    assert.ok(parking.hidden);
+    assert.ok(devices.hidden);
+    assert.equal(devices.innerHTML,'');
+    living={querySelector(){return null;},append(root){root.parentElement=this;}}; notifyRoomChange();
+    assert.equal(devices.parentElement.parentElement,living);
     assert.ok(parking.hidden);
     assert.ok(!devices.hidden);
     assert.match(devices.innerHTML,/Reporting/);
@@ -411,6 +411,36 @@ test('initial transient retry stays quiet, retained data becomes stale, and sign
     await delay(675);
     assert.equal(requests.length,4);
     assert.match(home.innerHTML,/unavailable right now/);
+  }finally{owner=false;listeners.get('roggy-auth')?.();delete globalThis.window;delete globalThis.document;}
+});
+
+test('successful empty response remains distinct from an unavailable route',async()=>{
+  const listeners=new Map(),home={id:'homeLiveMoisture',hidden:false,innerHTML:'',closest(){return this.hidden?{}:null},replaceChildren(){this.innerHTML='';}};
+  let owner=true,requests=0;
+  globalThis.document={hidden:false,activeElement:null,getElementById:id=>id===home.id?home:null,addEventListener:()=>{}};
+  globalThis.window={addEventListener:(type,fn)=>listeners.set(type,fn),roggyLights:{allowed:()=>owner,fetch:async()=>{requests++;return {success:true,sensors:[],environment:null};}}};
+  try{
+    await import('../../plant-moisture.js?empty-response=synthetic');
+    await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(requests,1);
+    assert.match(home.innerHTML,/No live soil sensors are reporting/);
+    assert.doesNotMatch(home.innerHTML,/unavailable right now|plant-moisture-connection-details/);
+  }finally{owner=false;listeners.get('roggy-auth')?.();delete globalThis.window;delete globalThis.document;}
+});
+
+test('unavailable route exposes only sanitized status category and elapsed time',async()=>{
+  const listeners=new Map(),home={id:'homeLiveMoisture',hidden:false,innerHTML:'',closest(){return this.hidden?{}:null},replaceChildren(){this.innerHTML='';}};
+  let owner=true,requests=0;
+  globalThis.document={hidden:false,activeElement:null,getElementById:id=>id===home.id?home:null,addEventListener:()=>{}};
+  globalThis.window={addEventListener:(type,fn)=>listeners.set(type,fn),roggyLights:{allowed:()=>owner,fetch:async()=>{requests++;throw Object.assign(new Error('sensitive upstream body'),{status:404,code:'SMART_HOME_ROUTE_NOT_FOUND'});}}};
+  try{
+    await import('../../plant-moisture.js?route-diagnostic=synthetic');
+    await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(requests,1);
+    assert.match(home.innerHTML,/Live soil sensor data is unavailable right now/);
+    assert.match(home.innerHTML,/<summary>Connection details<\/summary>/);
+    assert.match(home.innerHTML,/Route not found; HTTP 404 · \d+\.\d s/);
+    assert.doesNotMatch(home.innerHTML,/SMART_HOME_ROUTE_NOT_FOUND|sensitive upstream body|Bearer|\/api\/plants\/moisture/);
   }finally{owner=false;listeners.get('roggy-auth')?.();delete globalThis.window;delete globalThis.document;}
 });
 
