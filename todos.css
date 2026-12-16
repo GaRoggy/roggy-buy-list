@@ -34,3 +34,20 @@ html[data-mode="dark"] .home-high-todo{background:var(--surface2);border-color:v
 /* Softer Task priority arrows v61 */
 .todo-buy-priority .prioritybtn{background:color-mix(in srgb,var(--accent) 16%,var(--surface2))!important;color:color-mix(in srgb,var(--accent) 72%,var(--ink))!important;border:1px solid color-mix(in srgb,var(--accent) 24%,var(--line,transparent))!important;box-shadow:none!important}
 html[data-mode="dark"] .todo-buy-priority .prioritybtn{background:color-mix(in srgb,var(--surface2) 82%,var(--accent) 18%)!important;color:color-mix(in srgb,var(--accent) 68%,#d8d0e2)!important}
+
+/* Task cards: preserve the chosen theme and keep controls reachable on narrow screens. */
+.todo-card { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+.todo-body, .todo-title-row h3 { min-width: 0; }
+.todo-title-row h3, .home-high-todo b { overflow-wrap: anywhere; }
+.home-high-todo { grid-template-columns: 10px minmax(0,1fr) auto; }
+.todo-notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+.todo-filters { flex-wrap: wrap; overflow: visible; }
+.todo-filter, .todo-check, .todo-delete { min-block-size: 44px; }
+.todo-check, .todo-delete { inline-size: 44px; } .todo-main .todo-check { width: 44px !important; height: 44px !important; min-height: 44px !important; }
+.todo-buy-priority[hidden], .todo-check[hidden] { display: none !important; }
+.todo-main :is(button, a):focus-visible, .home-high-todo:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-width: 500px) {
+  .todo-main .todo-title-row { flex-wrap: wrap; }
+  .todo-main .todo-title-row h3 { flex-basis: 100%; }
+  .todo-main .todo-buy-priority { margin-left: 0; flex-wrap: wrap; }
+}

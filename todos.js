@@ -1,6 +1,9 @@
 let todos=[],todoFilter="open";
 const pendingTodoUpdates=new Map();
-const todoEmptyHTML='<div class="system-card empty-project"><b>Nothing here.</b><p>Either you are terrifyingly efficient or this filter is empty.</p></div>';
+function todoEmptyHTML(){
+  const labels={open:"No open tasks",chores:"No open chores",done:"No completed tasks",deleted:"No deleted tasks",high:"No high-priority tasks"};
+  return '<div class="system-card empty-project"><b>'+ (labels[todoFilter]||"No tasks") +'</b></div>';
+}
 
 async function loadTodos(){
   const {data,error}=await sb.from("todos").select("*").order("status",{ascending:true}).order("priority",{ascending:true}).order("created_at",{ascending:false});
@@ -35,14 +38,14 @@ function renderTodos(){
   $("todoList").innerHTML=rows.length?rows.map(x=>{
     const email=x.email_url?'<a class="todo-email" href="'+esc(x.email_url)+'" target="_blank" rel="noopener noreferrer" title="'+esc(x.email_subject||"Open email")+'">✉ Email</a>':"";
     const notes=x.notes?'<p class="todo-notes">'+esc(x.notes)+'</p>':"";
-    return '<div class="completion-row"><article class="todo-card '+(x.status==="done"?"todo-done":"")+'" data-todo-id="'+esc(x.id)+'"><button type="button" class="todo-check" data-todo-toggle="'+esc(x.id)+'" aria-pressed="'+(x.status==="done")+'" '+(pendingTodoUpdates.has(x.id)?'disabled ':'')+'aria-label="'+(x.status==="done"?"Mark open":"Mark complete")+'">'+ListCompletion.icon()+'</button><div class="todo-body"><div class="todo-title-row"><h3>'+esc(x.title)+'</h3><div class="todo-buy-priority"><button type="button" class="prioritybtn icon-action" data-todo-priority="'+esc(x.id)+'" data-dir="up">↑</button><span class="badge todo-priority '+esc(x.priority)+'">'+esc(x.priority)+'</span><button type="button" class="prioritybtn icon-action" data-todo-priority="'+esc(x.id)+'" data-dir="down">↓</button></div></div><div class="todo-meta">'+(x.category?'<span>'+esc(x.category)+'</span>':"")+todoDueLabel(x)+todoCompletedLabel(x)+email+'</div>'+notes+'</div><button type="button" class="todo-delete" data-todo-delete="'+esc(x.id)+'" aria-label="Delete task">×</button></article></div>';
-  }).join(""):todoEmptyHTML;
-  if(todoFilter==="deleted"){document.querySelectorAll("#todoList [data-todo-toggle],#todoList [data-todo-priority]").forEach(b=>b.hidden=true);document.querySelectorAll("#todoList [data-todo-delete]").forEach(b=>{b.textContent="↶";b.setAttribute("aria-label","Restore task")});}
+    return '<div class="completion-row"><article class="todo-card '+(x.status==="done"?"todo-done":"")+'" data-todo-id="'+esc(x.id)+'"><button type="button" class="todo-check" data-todo-toggle="'+esc(x.id)+'" aria-pressed="'+(x.status==="done")+'" '+(pendingTodoUpdates.has(x.id)?'disabled ':'')+'aria-label="'+(x.status==="done"?"Mark open: ":"Mark complete: ")+esc(x.title)+'">'+ListCompletion.icon()+'</button><div class="todo-body"><div class="todo-title-row"><h3>'+esc(x.title)+'</h3><div class="todo-buy-priority"><button type="button" class="prioritybtn icon-action" data-todo-priority="'+esc(x.id)+'" data-dir="up" aria-label="Raise priority: '+esc(x.title)+'">↑</button><span class="badge todo-priority '+esc(x.priority)+'">'+esc(x.priority)+'</span><button type="button" class="prioritybtn icon-action" data-todo-priority="'+esc(x.id)+'" data-dir="down" aria-label="Lower priority: '+esc(x.title)+'">↓</button></div></div><div class="todo-meta">'+(x.category?'<span>'+esc(x.category)+'</span>':"")+todoDueLabel(x)+todoCompletedLabel(x)+email+'</div>'+notes+'</div><button type="button" class="todo-delete" data-todo-delete="'+esc(x.id)+'" aria-label="'+(todoFilter==="deleted"?"Restore: ":"Delete: ")+esc(x.title)+'">×</button></article></div>';
+  }).join(""):todoEmptyHTML();
+  if(todoFilter==="deleted"){document.querySelectorAll("#todoList .todo-check,#todoList .todo-buy-priority").forEach(b=>b.hidden=true);document.querySelectorAll("#todoList [data-todo-delete]").forEach(b=>{b.textContent="↶"});}
   document.querySelectorAll("[data-todo-toggle]").forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();toggleTodo(b.dataset.todoToggle,b)});
   document.querySelectorAll("[data-todo-delete]").forEach(b=>b.onclick=()=>deleteTodo(b.dataset.todoDelete));document.querySelectorAll("[data-todo-priority]").forEach(b=>b.onclick=()=>changeTodoPriority(b.dataset.todoPriority,b.dataset.dir));
   renderHomeHighTodos();
 }
-function renderHomeHighTodos(){const section=$("homeHighTodos"),list=$("homeHighTodoList");if(!section||!list)return;const rows=todos.filter(x=>x.status==="open"&&x.priority==="high").sort((a,b)=>String(a.due_date||"9999").localeCompare(String(b.due_date||"9999"))||String(a.created_at||"").localeCompare(String(b.created_at||"")));section.hidden=!rows.length;if(!rows.length){list.innerHTML="";return}list.innerHTML=rows.map(x=>'<button class="home-high-todo" data-home-todo="todos"><span class="high-todo-dot"></span><div><b>'+esc(x.title)+'</b><small>'+esc(x.category||"To Do")+(x.due_date?" · "+todoDueLabel(x).replace(/<[^>]+>/g,""):"")+'</small></div><span>→</span></button>').join("");document.querySelectorAll("[data-home-todo]").forEach(b=>b.onclick=()=>setPage("todos"));}
+function renderHomeHighTodos(){const section=$("homeHighTodos"),list=$("homeHighTodoList");if(!section||!list)return;const rows=todos.filter(x=>!x.deleted_at&&x.status==="open"&&x.priority==="high").sort((a,b)=>String(a.due_date||"9999").localeCompare(String(b.due_date||"9999"))||String(a.created_at||"").localeCompare(String(b.created_at||"")));section.hidden=!rows.length;if(!rows.length){list.innerHTML="";return}list.innerHTML=rows.map(x=>'<button class="home-high-todo" data-home-todo="todos"><span class="high-todo-dot"></span><div><b>'+esc(x.title)+'</b><small>'+esc(x.category||"To Do")+(x.due_date?" · "+todoDueLabel(x).replace(/<[^>]+>/g,""):"")+'</small></div><span>→</span></button>').join("");document.querySelectorAll("[data-home-todo]").forEach(b=>b.onclick=()=>setPage("todos"));}
 if($("homeHighTodosAll"))$("homeHighTodosAll").onclick=()=>setPage("todos");
 async function changeTodoPriority(id,dir){const x=todos.find(t=>t.id===id);if(!x)return;const levels=["low","medium","high"],i=levels.indexOf(x.priority),n=Math.max(0,Math.min(2,i+(dir==="up"?1:-1)));if(n===i)return;const priority=levels[n];const {error}=await sb.from("todos").update({priority,updated_at:new Date().toISOString()}).eq("id",id);if(error){$("todoStatus").textContent=error.message;return}x.priority=priority;renderTodos();}
 async function toggleTodo(id,button){
@@ -51,7 +54,7 @@ async function toggleTodo(id,button){
   const previous={status:x.status,completed_at:x.completed_at,updated_at:x.updated_at};
   pendingTodoUpdates.set(id,{patch});Object.assign(x,patch);
   button=button||[...document.querySelectorAll("[data-todo-toggle]")].find(b=>b.dataset.todoToggle===id);
-  const motion=done?ListCompletion.complete(button?.closest(".todo-card"),button,{remove:todoFilter!=="all",emptyHTML:todoEmptyHTML}):Promise.resolve();
+  const motion=done?ListCompletion.complete(button?.closest(".todo-card"),button,{remove:todoFilter!=="all",emptyHTML:todoEmptyHTML()}):Promise.resolve();
   if(!done&&button)button.disabled=true;
   $("todoStatus").textContent="";
   const saved=(async()=>{try{const {error}=await sb.from("todos").update(patch).eq("id",id);return error}catch(error){return error}})();
@@ -64,7 +67,7 @@ async function deleteTodo(id){
   const x=todos.find(t=>t.id===id);if(!x)return;const deleted_at=x.deleted_at?null:new Date().toISOString();const {error}=await sb.from("todos").update({deleted_at}).eq("id",id);if(error){$("todoStatus").textContent=error.message;return}
   x.deleted_at=deleted_at;renderTodos();
 }
-document.querySelectorAll(".todo-filter").forEach(b=>b.onclick=()=>{todoFilter=b.dataset.todoFilter;document.querySelectorAll(".todo-filter").forEach(z=>z.classList.toggle("active",z===b));renderTodos()});
+document.querySelectorAll(".todo-filter").forEach(b=>b.onclick=()=>{todoFilter=b.dataset.todoFilter;document.querySelectorAll(".todo-filter").forEach(z=>{z.classList.toggle("active",z===b);z.setAttribute("aria-pressed",String(z===b));});renderTodos()});
 $("newTodoBtn").onclick=()=>{if(todoFilter==="chores")$("todoCategory").value="Chores";$("todoDialog").showModal()};
 $("todoForm").addEventListener("submit",async e=>{
   if(e.submitter?.value==="cancel")return;

@@ -8,7 +8,7 @@
 <script src="visualization-theme.js?v=1"></script>
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="styles.css?v=132">
-<link rel="stylesheet" href="todos.css?v=61">
+<link rel="stylesheet" href="todos.css?v=62">
 <link rel="stylesheet" href="polish.css?v=109">
 <link rel="stylesheet" href="list-completion.css?v=1">
 <link rel="stylesheet" href="network.css?v=2">
@@ -490,12 +490,12 @@
       <button id="newTodoBtn" class="wide-action todo-add-top">＋ Add Task</button>
     </section>
     <nav class="todo-filters" aria-label="Task filters">
-      <button class="todo-filter active" data-todo-filter="open">To Do</button>
-      <button class="todo-filter" data-todo-filter="chores">Chores</button>
-      <button class="todo-filter" data-todo-filter="done">Completed</button>
-      <button class="todo-filter" data-todo-filter="deleted">Deleted</button>
+      <button class="todo-filter active" data-todo-filter="open" type="button" aria-pressed="true">To Do</button>
+      <button class="todo-filter" data-todo-filter="chores" type="button" aria-pressed="false">Chores</button>
+      <button class="todo-filter" data-todo-filter="done" type="button" aria-pressed="false">Completed</button>
+      <button class="todo-filter" data-todo-filter="deleted" type="button" aria-pressed="false">Deleted</button>
     </nav>
-    <section id="todoStatus" class="status"></section>
+    <section id="todoStatus" class="status" role="status"></section>
     <section id="todoList" class="todo-list"></section>
   </main>
 </section>
@@ -702,7 +702,7 @@
 <script type="module" src="plant-moisture.js?v=12"></script>
 <script src="push-notifications.js?v=3"></script>
 <script src="monitor-ui.js?v=53"></script>
-<script src="todos.js?v=67"></script>
+<script src="todos.js?v=68"></script>
 <script type="module" src="network.js?v=1"></script>
 <script type="module" src="pc-health.js?v=4"></script>
 <script type="module" src="ai-ui.js?v=50"></script>
