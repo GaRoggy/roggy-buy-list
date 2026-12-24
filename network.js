@@ -19,6 +19,8 @@ let pagePromise = null;
 let homePromise = null;
 let refreshTimer = null;
 let historyRequest = 0;
+let requestedRange = null;
+let loadedRange = null;
 
 function friendlyError(error) {
   if (error?.code === "AUTHENTICATION_REQUIRED") return "Sign in to view private network health.";
@@ -59,6 +61,7 @@ function dateTime(value) {
 }
 
 function duration(seconds) {
+  if (seconds == null || seconds === "") return "—";
   const value = Number(seconds);
   if (!Number.isFinite(value)) return "—";
   if (value < 60) return `${Math.round(value)}s`;
@@ -77,7 +80,7 @@ function renderHomeCard(data = statusData) {
   const metric = $("homeNetworkMetric");
   if (state === "unknown") {
     const status = String(data?.status || "").toUpperCase();
-    if (message) message.textContent = status === "STALE" ? "Monitor needs attention" : status === "MONITOR_UNAVAILABLE" ? "NetworkWatch temporarily unavailable" : "Sign in to check internet health";
+    if (message) message.textContent = status === "AUTH_REQUIRED" ? "Sign in to check internet health" : status === "MONITOR_UNAVAILABLE" ? "NetworkWatch temporarily unavailable" : data?.stale || status === "STALE" ? "Monitor needs attention" : "Network health unavailable";
     if (metric) metric.textContent = "—";
   } else {
     if (message) message.textContent = `${STATE_LABELS[state]} · ${dateTime(data?.updated_at || data?.last_measurement_at)}`;
@@ -91,14 +94,14 @@ function renderStatus() {
   const data = statusData || {};
   const state = networkHealthState(data);
   card.dataset.state = state;
-  const description = state === "healthy" ? "Gateway, internet, and DNS checks are responding normally." : state === "degraded" ? "The monitor sees a quality issue; inspect the evidence below." : state === "offline" ? "The monitor has evidence that internet reachability is down." : data.status === "STALE" ? "The monitor has not checked in recently." : "Sign in or wait for NetworkWatch to become available.";
-  card.innerHTML = `<div class="network-status-heading"><span class="network-status-dot" data-state="${state}" aria-hidden="true"></span><div><span class="eyebrow">CURRENT STATUS</span><h2>${esc(STATE_LABELS[state])}</h2><p>${esc(description)}</p></div></div><div class="network-status-aside"><b>${esc(number(data.current_latency_ms, " ms"))}</b><small>current latency</small><small>Last check: ${esc(dateTime(data.updated_at || data.last_measurement_at))}</small></div>`;
+  const description = state === "healthy" ? "Gateway, internet, and DNS checks are responding normally." : state === "degraded" ? "The monitor sees a quality issue; inspect the evidence below." : state === "offline" ? "The monitor has evidence that internet reachability is down." : (data.stale || data.status === "STALE") && data.status !== "AUTH_REQUIRED" && data.status !== "MONITOR_UNAVAILABLE" ? "The monitor has not checked in recently." : "Sign in or wait for NetworkWatch to become available.";
+  card.innerHTML = `<div class="network-status-heading"><span class="network-status-dot" data-state="${state}" aria-hidden="true"></span><div><span class="eyebrow">CURRENT STATUS</span><h2>${esc(STATE_LABELS[state])}</h2><p>${esc(description)}</p></div></div><div class="network-status-aside"><b>${esc(number(state === "unknown" ? null : data.current_latency_ms, " ms"))}</b><small>current latency</small><small>Last check: ${esc(dateTime(data.updated_at || data.last_measurement_at))}</small></div>`;
 }
 
 function renderMetrics() {
   const root = $("networkMetrics");
   if (!root) return;
-  const data = statusData || {};
+  const data = networkHealthState(statusData || {}) === "unknown" ? {} : statusData;
   const cells = [
     ["Gateway", onlineLabel(data.gateway?.online), data.gateway?.latency_ms == null ? "Reachability" : `${number(data.gateway.latency_ms, " ms")} response`],
     ["Internet", onlineLabel(data.internet?.online), data.internet?.successes == null ? "External probes" : `${data.internet.successes}/${data.internet.total ?? "—"} probes`],
@@ -113,16 +116,16 @@ function renderMetrics() {
 function renderSummary() {
   const root = $("networkSummaryCard");
   if (!root) return;
-  const report = summaryData || {};
+  const report = summaryData;
   const summary = measurementData?.summary || {};
   if (!report || report.status === "INTEGRATION_UNAVAILABLE") {
-    root.innerHTML = `<span class="eyebrow">RELIABILITY</span><h3>Summary unavailable</h3><p class="quiet-state">${esc(friendlyError(report?.error))}</p>`;
+    root.innerHTML = `<span class="eyebrow">RELIABILITY</span><h3>${requestedRange !== loadedRange ? "Loading selected range…" : "Summary unavailable"}</h3><p class="quiet-state">${requestedRange !== loadedRange ? "Fetching reliability history." : esc(friendlyError(report?.error))}</p>`;
     return;
   }
   const availability = report.measured_external_availability_pct ?? report.availability_pct_after_debounced_incidents;
   const cells = [
     ["Availability", number(availability, "%")],
-    ["Median latency", number(report.median_latency_ms ?? summary.average_latency_ms, " ms")],
+    [report.median_latency_ms == null && summary.average_latency_ms != null ? "Average latency" : "Median latency", number(report.median_latency_ms ?? summary.average_latency_ms, " ms")],
     ["95th percentile", number(report.p95_latency_ms, " ms")],
     ["Packet loss", number(report.external_packet_loss_pct ?? summary.average_packet_loss_pct, "%")],
     ["Outage events", report.outage_events ?? "—"],
@@ -147,9 +150,20 @@ function drawFallback(canvas, series) {
   const min = Math.min(...points.map(point => point.value));
   const max = Math.max(...points.map(point => point.value));
   const spread = Math.max(1, max - min);
-  context.strokeStyle = chartColor(); context.lineWidth = 2; context.beginPath();
-  points.forEach((point, index) => { const x = points.length === 1 ? width / 2 : point.index / Math.max(1, series.values.length - 1) * width; const y = height - 12 - ((point.value - min) / spread) * (height - 24); if (!index) context.moveTo(x, y); else context.lineTo(x, y); });
+  context.strokeStyle = chartColor(); context.fillStyle = chartColor(); context.lineWidth = 2; context.beginPath();
+  let previous = -2;
+  const coords = point => [series.values.length === 1 ? width / 2 : point.index / Math.max(1, series.values.length - 1) * (width - 8) + 4, height - 12 - ((point.value - min) / spread) * (height - 24)];
+  for (const point of points) {
+    const [x, y] = coords(point);
+    if (point.index !== previous + 1) context.moveTo(x, y);
+    else context.lineTo(x, y);
+    previous = point.index;
+  }
   context.stroke();
+  for (const point of points) {
+    if (series.values[point.index - 1] != null || series.values[point.index + 1] != null) continue;
+    const [x, y] = coords(point); context.beginPath(); context.arc(x, y, 3, 0, 2 * Math.PI); context.fill();
+  }
 }
 
 function renderChart() {
@@ -161,12 +175,17 @@ function renderChart() {
   const hasPoint = series.values.some(value => value !== null);
   if (chart) { chart.destroy(); chart = null; }
   if (canvas) canvas.hidden = !hasPoint;
-  if (empty) { empty.hidden = hasPoint; empty.textContent = measurementData?.status === "INTEGRATION_UNAVAILABLE" ? friendlyError(measurementData?.error) : "No measurements in this range."; }
-  if (!hasPoint) return;
-  $("networkChartTitle").textContent = METRIC_LABELS[metric] || "Latency";
+  const title = $("networkChartTitle");
+  if (title) title.textContent = METRIC_LABELS[metric] || "Latency";
+  if (canvas) canvas.setAttribute("aria-label", `${METRIC_LABELS[metric] || "Latency"} trend chart`);
+  if (empty) {
+    empty.hidden = hasPoint;
+    empty.textContent = requestedRange !== loadedRange ? "Loading selected range…" : !measurementData || measurementData.status === "INTEGRATION_UNAVAILABLE" ? "Measurements temporarily unavailable." : "No measurements in this range.";
+  }
+  if (!hasPoint) { if (note) note.textContent = ""; return; }
   const unit = metric === "loss" ? "%" : "ms";
   if (window.Chart) {
-    chart = new window.Chart(canvas, { type: "line", data: { labels: series.labels, datasets: [{ label: METRIC_LABELS[metric], data: series.values, borderColor: chartColor(), backgroundColor: chartColor(), pointRadius: 0, borderWidth: 2, spanGaps: false, tension: 0.22 }] }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6, color: "#8b929b" }, grid: { display: false } }, y: { beginAtZero: metric === "loss", ticks: { color: "#8b929b", callback: value => `${value}${unit}` }, grid: { color: "rgba(139,146,155,.14)" } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => `${context.parsed.y}${unit}` } } } } });
+    chart = new window.Chart(canvas, { type: "line", data: { labels: series.labels, datasets: [{ label: METRIC_LABELS[metric], data: series.values, borderColor: chartColor(), backgroundColor: chartColor(), pointRadius: context => { const i = context.dataIndex; return series.values[i] != null && series.values[i-1] == null && series.values[i+1] == null ? 3 : 0; }, borderWidth: 2, spanGaps: false, tension: 0.22 }] }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6, color: "#8b929b" }, grid: { display: false } }, y: { beginAtZero: metric === "loss", ticks: { color: "#8b929b", callback: value => `${value}${unit}` }, grid: { color: "rgba(139,146,155,.14)" } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => `${context.parsed.y}${unit}` } } } } });
   } else drawFallback(canvas, series);
   if (note) note.textContent = `${measurementData?.measurement_count || series.points.length} bounded cycle points · Jitter is derived as the absolute change between successive cycle median external latencies.${measurementData?.truncated ? " History was downsampled to keep the chart light." : ""}`;
 }
@@ -174,8 +193,14 @@ function renderChart() {
 function renderIncidents() {
   const root = $("networkIncidentList");
   if (!root) return;
-  const incidents = Array.isArray(incidentData?.incidents) ? incidentData.incidents : [];
-  $("networkIncidentCount").textContent = incidentData?.count ?? incidents.length;
+  const count = $("networkIncidentCount");
+  if (requestedRange !== loadedRange || !incidentData || incidentData.status === "INTEGRATION_UNAVAILABLE" || !Array.isArray(incidentData.incidents)) {
+    if (count) count.textContent = "—";
+    root.innerHTML = `<p class="quiet-state">${requestedRange !== loadedRange ? "Loading selected range…" : "Incident history temporarily unavailable."}</p>`;
+    return;
+  }
+  const incidents = incidentData.incidents;
+  if (count) count.textContent = incidentData.count ?? incidents.length;
   if (!incidents.length) { root.innerHTML = `<p class="quiet-state">No recorded incidents in this range.</p>`; return; }
   root.innerHTML = incidents.map((incident, index) => `<button type="button" class="network-incident" data-network-incident="${index}"><span class="network-incident-bar" data-severity="${esc(incident.severity || "UNKNOWN")}" aria-hidden="true"></span><span><b>${esc(incidentTitle(incident.classification))}</b><small>${esc(dateTime(incident.start_time))} · ${esc(duration(incident.duration_seconds))}</small></span><span class="network-incident-arrow" aria-hidden="true">›</span></button>`).join("");
 }
@@ -183,7 +208,7 @@ function renderIncidents() {
 function renderGaming() {
   const root = $("networkGamingCard");
   if (!root) return;
-  const assessment = gamingAssessment(statusData || {}, measurementData || {});
+  const assessment = networkHealthState(statusData || {}) === "unknown" ? {state:"unknown",label:"Not enough recent data",factors:[]} : gamingAssessment(statusData || {}, measurementData || {});
   root.dataset.state = assessment.state;
   root.innerHTML = `<div class="section-head"><div><span class="eyebrow">GAMING VIEW</span><h3>${esc(assessment.label)}</h3></div><span class="network-gaming-state">${esc(assessment.state === "unknown" ? "Evidence needed" : "Based on measured quality")}</span></div><p>${assessment.factors.length ? `Measured factors: ${esc(assessment.factors.join(" · "))}.` : "NetworkWatch has not collected enough recent data to judge game quality."}</p><small>Heuristic only: latency, jitter, and packet loss are shown; no synthetic score is claimed.</small>`;
 }
@@ -201,34 +226,48 @@ function loadHomeNetworkCard() {
   return homePromise;
 }
 
-async function loadNetworkPage() {
-  if (pagePromise) return pagePromise;
-  pagePromise = (async () => {
-    const pageStatus = $("networkPageStatus");
-    if (pageStatus) pageStatus.textContent = "Loading current NetworkWatch data…";
+async function loadNetworkPage(force = false) {
+  if (pagePromise && !force) return pagePromise;
+  const range = RANGE_VALUES.has($("networkRange")?.value) ? $("networkRange").value : "24h";
+  const request = ++historyRequest;
+  requestedRange = range;
+  // Never display the prior range under the new range selector.
+  if (loadedRange !== range) {
+    loadedRange = null;
+    summaryData = incidentData = measurementData = null;
+    renderSummary(); renderIncidents(); renderChart();
+  }
+  const pageStatus = $("networkPageStatus");
+  if (pageStatus) pageStatus.textContent = "Loading current NetworkWatch data…";
+  const task = (async () => {
     try {
-      statusData = await networkFetch("/network/status");
-      const range = RANGE_VALUES.has($("networkRange")?.value) ? $("networkRange").value : "24h";
-      const request = ++historyRequest;
+      const freshStatus = await networkFetch("/network/status");
+      if (request !== historyRequest) return;
+      statusData = freshStatus;
       const results = await Promise.allSettled([
         networkFetch(`/network/summary?range=${encodeURIComponent(range)}`),
         networkFetch(`/network/incidents?range=${encodeURIComponent(range)}&limit=50`),
         networkFetch(`/network/measurements?range=${encodeURIComponent(range)}&limit=600`),
       ]);
       if (request !== historyRequest) return;
+      loadedRange = range;
       summaryData = results[0].status === "fulfilled" ? results[0].value : null;
       incidentData = results[1].status === "fulfilled" ? results[1].value : null;
       measurementData = results[2].status === "fulfilled" ? results[2].value : null;
       renderPage();
-      if (pageStatus) pageStatus.textContent = results.every(result => result.status === "fulfilled") ? "" : "Some history is temporarily unavailable.";
+      if (pageStatus) pageStatus.textContent = results.every(result => result.status === "fulfilled" && result.value?.status !== "INTEGRATION_UNAVAILABLE") ? "" : "Some history is temporarily unavailable.";
     } catch (error) {
+      if (request !== historyRequest) return;
       statusData = { status: error.code === "AUTHENTICATION_REQUIRED" ? "AUTH_REQUIRED" : "MONITOR_UNAVAILABLE", stale: true, error: { code: error.code } };
+      loadedRange = range;
       summaryData = incidentData = measurementData = null;
       renderPage();
       if (pageStatus) pageStatus.textContent = friendlyError(error);
-    } finally { pagePromise = null; }
+    }
   })();
-  return pagePromise;
+  pagePromise = task;
+  try { return await task; }
+  finally { if (pagePromise === task) pagePromise = null; }
 }
 
 function startRefresh() {
@@ -256,8 +295,8 @@ document.addEventListener("click", event => {
   const layneButton = event.target.closest?.("[data-network-prompt]");
   if (layneButton) window.roggyAskLayne?.(layneButton.dataset.networkPrompt);
 });
-$("networkHomeCard")?.addEventListener("click", () => document.querySelector('.drawer-page-tab[data-page="network"]')?.click());
-$("networkRange")?.addEventListener("change", () => loadNetworkPage().catch(() => {}));
+$("homeNetworkCard")?.addEventListener("click", () => document.querySelector('.drawer-page-tab[data-page="network"]')?.click());
+$("networkRange")?.addEventListener("change", () => loadNetworkPage(true).catch(() => {}));
 $("networkMetric")?.addEventListener("change", renderChart);
 $("closeNetworkIncident")?.addEventListener("click", () => $("networkIncidentDialog")?.close());
 $("networkIncidentDialog")?.addEventListener("click", event => { if (event.target === $("networkIncidentDialog")) $("networkIncidentDialog").close(); });

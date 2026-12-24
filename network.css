@@ -4,3 +4,5 @@
 html[data-mode="dark"] .network-status-card,html[data-mode="dark"] .network-panel,html[data-mode="dark"] .network-metric{background:var(--surface);border-color:var(--line)}html[data-mode="dark"] .network-summary-grid>div,html[data-mode="dark"] .network-detail-list>div{background:var(--surface2);border-color:var(--line)}
 @media (max-width:620px){.network-status-card{display:grid;gap:12px}.network-status-aside{text-align:left;grid-template-columns:auto 1fr;align-items:baseline;column-gap:8px}.network-status-aside small:last-child{grid-column:1/-1}.network-metric-grid,.network-summary-grid{grid-template-columns:1fr 1fr}.network-chart-controls{flex-direction:column;gap:3px}.network-chart-controls label{min-width:0}.network-chart-wrap{height:210px}.network-home-card{grid-template-columns:auto minmax(0,1fr) auto}.network-home-metric{display:none}.network-detail-list{grid-template-columns:1fr 1fr}}
 .voice-home-card{grid-template-columns:auto minmax(0,1fr) auto}
+
+@media (max-width:480px){.network-home-copy small{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}.network-home-card{min-width:0}}
