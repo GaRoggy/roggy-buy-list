@@ -180,14 +180,27 @@ function renderChart() {
   if (canvas) canvas.setAttribute("aria-label", `${METRIC_LABELS[metric] || "Latency"} trend chart`);
   if (empty) {
     empty.hidden = hasPoint;
-    empty.textContent = requestedRange !== loadedRange ? "Loading selected range…" : !measurementData || measurementData.status === "INTEGRATION_UNAVAILABLE" ? "Measurements temporarily unavailable." : "No measurements in this range.";
+    empty.textContent = requestedRange !== loadedRange ? "Loading selected range…" : !measurementData || measurementData.status === "INTEGRATION_UNAVAILABLE" ? "Measurements temporarily unavailable." : series.points.length ? "No measured values for "+(METRIC_LABELS[metric] || "Latency")+" in this range." : "No measurements in this range.";
   }
   if (!hasPoint) { if (note) note.textContent = ""; return; }
   const unit = metric === "loss" ? "%" : "ms";
   if (window.Chart) {
-    chart = new window.Chart(canvas, { type: "line", data: { labels: series.labels, datasets: [{ label: METRIC_LABELS[metric], data: series.values, borderColor: chartColor(), backgroundColor: chartColor(), pointRadius: context => { const i = context.dataIndex; return series.values[i] != null && series.values[i-1] == null && series.values[i+1] == null ? 3 : 0; }, borderWidth: 2, spanGaps: false, tension: 0.22 }] }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6, color: "#8b929b" }, grid: { display: false } }, y: { beginAtZero: metric === "loss", ticks: { color: "#8b929b", callback: value => `${value}${unit}` }, grid: { color: "rgba(139,146,155,.14)" } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => `${context.parsed.y}${unit}` } } } } });
+    try { chart = new window.Chart(canvas, { type: "line", data: { labels: series.labels, datasets: [{ label: METRIC_LABELS[metric], data: series.values, borderColor: chartColor(), backgroundColor: chartColor(), pointRadius: context => { const i = context.dataIndex; return series.values[i] != null && series.values[i-1] == null && series.values[i+1] == null ? 3 : 0; }, borderWidth: 2, spanGaps: false, tension: 0.22 }] }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6, color: "#8b929b" }, grid: { display: false } }, y: { beginAtZero: metric === "loss", ticks: { color: "#8b929b", callback: value => `${value}${unit}` }, grid: { color: "rgba(139,146,155,.14)" } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => `${context.parsed.y}${unit}` } } } } });
+    } catch {
+      try { window.Chart.getChart?.(canvas)?.destroy(); } catch {}
+      chart = null;
+      drawFallback(canvas, series);
+    }
   } else drawFallback(canvas, series);
-  if (note) note.textContent = `${measurementData?.measurement_count || series.points.length} bounded cycle points · Jitter is derived as the absolute change between successive cycle median external latencies.${measurementData?.truncated ? " History was downsampled to keep the chart light." : ""}`;
+  if (note) {
+    const values = series.values.filter(value => value !== null);
+    const lastIndex = series.values.findLastIndex(value => value !== null);
+    const suffix = metric === "loss" ? "%" : " ms";
+    const sample = series.points[lastIndex];
+    const at = dateTime(sample?.timestamp);
+    const coverage = `${values.length} of ${series.values.length} displayed points measured`;
+    note.textContent = `${coverage} · Latest ${number(values.at(-1),suffix)}${at === "—" ? "" : ` (${at})`} · Range ${number(Math.min(...values),suffix)}–${number(Math.max(...values),suffix)}.${metric === "jitter" ? " Jitter is the absolute change between successive external median latencies." : ""}${measurementData?.truncated ? " History was downsampled to keep the chart light." : ""}`;
+  }
 }
 
 function renderIncidents() {
@@ -325,3 +338,4 @@ document.addEventListener("visibilitychange", () => {
 // auth or bridge failure cannot leave the Home card permanently stuck.
 startRefresh();
 loadHomeNetworkCard().catch(() => {});
+
