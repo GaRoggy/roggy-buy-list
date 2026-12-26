@@ -21,6 +21,7 @@ let refreshTimer = null;
 let historyRequest = 0;
 let requestedRange = null;
 let loadedRange = null;
+let incidentReturnKey = null;
 
 function friendlyError(error) {
   if (error?.code === "AUTHENTICATION_REQUIRED") return "Sign in to view private network health.";
@@ -166,6 +167,20 @@ function drawFallback(canvas, series) {
   }
 }
 
+function sampleTime(sample) {
+  const epoch = sample?.timestamp_epoch;
+  return dateTime(sample?.timestamp ?? (typeof epoch === "number" && Number.isFinite(epoch) && epoch > 0 ? epoch * 1000 : null));
+}
+function renderSamples(series, metric) {
+  const root = $("networkSamples"), table = $("networkSamplesTable");
+  if (!root || !table) return;
+  const start = Math.max(0, series.points.length - 12);
+  const rows = series.points.slice(start).map((sample, offset) => `<tr><td>${esc(sampleTime(sample))}</td><td>${esc(number(series.values[start + offset], metric === "loss" ? "%" : " ms"))}</td></tr>`);
+  table.innerHTML = rows.join("");
+  $("networkSampleMetric").textContent = METRIC_LABELS[metric] || "Latency";
+  root.hidden = !rows.length;
+  if (root.hidden) root.open = false;
+}
 function renderChart() {
   const canvas = $("networkChart");
   const empty = $("networkChartEmpty");
@@ -173,6 +188,7 @@ function renderChart() {
   const metric = $("networkMetric")?.value || "latency";
   const series = chartSeries(measurementData || {}, metric);
   const hasPoint = series.values.some(value => value !== null);
+  renderSamples(series, metric);
   if (chart) { chart.destroy(); chart = null; }
   if (canvas) canvas.hidden = !hasPoint;
   const title = $("networkChartTitle");
@@ -197,25 +213,40 @@ function renderChart() {
     const lastIndex = series.values.findLastIndex(value => value !== null);
     const suffix = metric === "loss" ? "%" : " ms";
     const sample = series.points[lastIndex];
-    const at = dateTime(sample?.timestamp);
+    const at = sampleTime(sample);
     const coverage = `${values.length} of ${series.values.length} displayed points measured`;
     note.textContent = `${coverage} · Latest ${number(values.at(-1),suffix)}${at === "—" ? "" : ` (${at})`} · Range ${number(Math.min(...values),suffix)}–${number(Math.max(...values),suffix)}.${metric === "jitter" ? " Jitter is the absolute change between successive external median latencies." : ""}${measurementData?.truncated ? " History was downsampled to keep the chart light." : ""}`;
   }
 }
 
+function incidentKey(incident) {
+  return JSON.stringify([incident?.id ?? "", incident?.start_time ?? "", incident?.classification ?? ""]);
+}
+function focusIncident(key) {
+  const root = $("networkIncidentList");
+  if (!root || !key) return;
+  const matches = [...root.querySelectorAll("[data-network-incident-key]")].filter(button => button.dataset.networkIncidentKey === key);
+  (matches.length === 1 ? matches[0] : root).focus({preventScroll:true});
+}
 function renderIncidents() {
   const root = $("networkIncidentList");
   if (!root) return;
   const count = $("networkIncidentCount");
+  const focusKey = root.contains(document.activeElement) ? document.activeElement?.dataset?.networkIncidentKey : null;
   if (requestedRange !== loadedRange || !incidentData || incidentData.status === "INTEGRATION_UNAVAILABLE" || !Array.isArray(incidentData.incidents)) {
     if (count) count.textContent = "—";
     root.innerHTML = `<p class="quiet-state">${requestedRange !== loadedRange ? "Loading selected range…" : "Incident history temporarily unavailable."}</p>`;
+    if (focusKey) focusIncident(focusKey);
     return;
   }
   const incidents = incidentData.incidents;
-  if (count) count.textContent = incidentData.count ?? incidents.length;
-  if (!incidents.length) { root.innerHTML = `<p class="quiet-state">No recorded incidents in this range.</p>`; return; }
-  root.innerHTML = incidents.map((incident, index) => `<button type="button" class="network-incident" data-network-incident="${index}"><span class="network-incident-bar" data-severity="${esc(incident.severity || "UNKNOWN")}" aria-hidden="true"></span><span><b>${esc(incidentTitle(incident.classification))}</b><small>${esc(dateTime(incident.start_time))} · ${esc(duration(incident.duration_seconds))}</small></span><span class="network-incident-arrow" aria-hidden="true">›</span></button>`).join("");
+  if (count) {
+    const total = incidentData.count;
+    count.textContent = Number.isFinite(total) && total > incidents.length ? `Showing ${incidents.length} of ${total}` : incidents.length === 50 && !Number.isFinite(total) ? "Showing latest 50 (limit)" : String(incidents.length);
+  }
+  if (!incidents.length) { root.innerHTML = `<p class="quiet-state">No recorded incidents in this range.</p>`; if (focusKey) focusIncident(focusKey); return; }
+  root.innerHTML = incidents.map((incident, index) => `<button type="button" class="network-incident" data-network-incident="${index}" data-network-incident-key="${esc(incidentKey(incident))}"><span class="network-incident-bar" data-severity="${esc(incident.severity || "UNKNOWN")}" aria-hidden="true"></span><span><b>${esc(incidentTitle(incident.classification))}</b><small>${esc(dateTime(incident.start_time))} · ${esc(duration(incident.duration_seconds))}${incident.end_time ? "" : " · End not recorded"}</small></span><span class="network-incident-arrow" aria-hidden="true">›</span></button>`).join("");
+  if (focusKey) focusIncident(focusKey);
 }
 
 function renderGaming() {
@@ -251,6 +282,8 @@ async function loadNetworkPage(force = false) {
     renderSummary(); renderIncidents(); renderChart();
   }
   const pageStatus = $("networkPageStatus");
+  const refresh = $("networkRefresh");
+  if (refresh) { refresh.setAttribute("aria-disabled","true"); refresh.textContent = "Refreshing…"; }
   if (pageStatus) pageStatus.textContent = "Loading current NetworkWatch data…";
   const task = (async () => {
     try {
@@ -268,7 +301,7 @@ async function loadNetworkPage(force = false) {
       incidentData = results[1].status === "fulfilled" ? results[1].value : null;
       measurementData = results[2].status === "fulfilled" ? results[2].value : null;
       renderPage();
-      if (pageStatus) pageStatus.textContent = results.every(result => result.status === "fulfilled" && result.value?.status !== "INTEGRATION_UNAVAILABLE") ? "" : "Some history is temporarily unavailable.";
+      if (pageStatus) pageStatus.textContent = results.every(result => result.status === "fulfilled" && result.value?.status !== "INTEGRATION_UNAVAILABLE") ? `Checked at ${dateTime(new Date())}` : "Some history is temporarily unavailable. You can refresh to retry.";
     } catch (error) {
       if (request !== historyRequest) return;
       statusData = { status: error.code === "AUTHENTICATION_REQUIRED" ? "AUTH_REQUIRED" : "MONITOR_UNAVAILABLE", stale: true, error: { code: error.code } };
@@ -280,7 +313,7 @@ async function loadNetworkPage(force = false) {
   })();
   pagePromise = task;
   try { return await task; }
-  finally { if (pagePromise === task) pagePromise = null; }
+  finally { if (pagePromise === task) { pagePromise = null; if(refresh) { refresh.setAttribute("aria-disabled","false"); refresh.textContent = "Refresh"; } } }
 }
 
 function startRefresh() {
@@ -297,9 +330,11 @@ function stopRefresh() { clearInterval(refreshTimer); refreshTimer = null; }
 function showIncident(index) {
   const incident = incidentData?.incidents?.[Number(index)];
   if (!incident) return;
+  incidentReturnKey = incidentKey(incident);
   $("networkIncidentTitle").textContent = incidentTitle(incident.classification);
-  $("networkIncidentDetail").innerHTML = `<dl class="network-detail-list"><div><dt>Started</dt><dd>${esc(dateTime(incident.start_time))}</dd></div><div><dt>Ended</dt><dd>${esc(dateTime(incident.end_time))}</dd></div><div><dt>Duration</dt><dd>${esc(duration(incident.duration_seconds))}</dd></div><div><dt>Severity</dt><dd>${esc(incident.severity || "—")}</dd></div><div><dt>Gateway evidence</dt><dd>${esc(onlineLabel(incident.gateway_reachable))}</dd></div><div><dt>Worst latency</dt><dd>${esc(number(incident.worst_latency_ms, " ms"))}</dd></div><div><dt>Worst packet loss</dt><dd>${esc(number(incident.worst_packet_loss_pct, "%"))}</dd></div></dl><p class="network-incident-note">${esc(incident.notes || "Classification is based on the stored gateway, DNS, and external-probe evidence; it is a cautious diagnosis, not a guarantee of root cause.")}</p>`;
+  $("networkIncidentDetail").innerHTML = `<dl class="network-detail-list"><div><dt>Started</dt><dd>${esc(dateTime(incident.start_time))}</dd></div><div><dt>Ended</dt><dd>${esc(incident.end_time ? dateTime(incident.end_time) : "End not recorded")}</dd></div><div><dt>Duration</dt><dd>${esc(duration(incident.duration_seconds))}</dd></div><div><dt>Severity</dt><dd>${esc(incident.severity || "—")}</dd></div><div><dt>Gateway evidence</dt><dd>${esc(onlineLabel(incident.gateway_reachable))}</dd></div><div><dt>Worst latency</dt><dd>${esc(number(incident.worst_latency_ms, " ms"))}</dd></div><div><dt>Worst packet loss</dt><dd>${esc(number(incident.worst_packet_loss_pct, "%"))}</dd></div></dl><p class="network-incident-note">${esc(incident.notes || "Classification is based on the stored gateway, DNS, and external-probe evidence; it is a cautious diagnosis, not a guarantee of root cause.")}</p>`;
   $("networkIncidentDialog")?.showModal();
+  $("closeNetworkIncident")?.focus();
 }
 
 document.addEventListener("click", event => {
@@ -311,7 +346,11 @@ document.addEventListener("click", event => {
 $("homeNetworkCard")?.addEventListener("click", () => document.querySelector('.drawer-page-tab[data-page="network"]')?.click());
 $("networkRange")?.addEventListener("change", () => loadNetworkPage(true).catch(() => {}));
 $("networkMetric")?.addEventListener("change", renderChart);
+$("networkRefresh")?.addEventListener("click", () => {
+  if (!pagePromise) loadNetworkPage(true).catch(() => {});
+});
 $("closeNetworkIncident")?.addEventListener("click", () => $("networkIncidentDialog")?.close());
+$("networkIncidentDialog")?.addEventListener("close", () => { if (incidentReturnKey) focusIncident(incidentReturnKey); incidentReturnKey = null; });
 $("networkIncidentDialog")?.addEventListener("click", event => { if (event.target === $("networkIncidentDialog")) $("networkIncidentDialog").close(); });
 
 window.renderNetworkPage = () => { activePage = "network"; startRefresh(); loadNetworkPage().catch(() => {}); };
