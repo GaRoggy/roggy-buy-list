@@ -12,7 +12,7 @@
 <link rel="stylesheet" href="polish.css?v=109">
 <link rel="stylesheet" href="list-completion.css?v=1">
 <link rel="stylesheet" href="network.css?v=2">
-<link rel="stylesheet" href="pc-health.css?v=2">
+<link rel="stylesheet" href="pc-health.css?v=3">
 <link rel="stylesheet" href="garmin.css?v=2">
 <link rel="stylesheet" href="plants.css?v=3">
 <link rel="stylesheet" href="plant-moisture.css?v=10">
@@ -272,14 +272,17 @@
 <section id="pc-healthPage" hidden>
   <main class="system-main pc-health-main">
     <div class="system-intro"><span class="eyebrow">LOCAL MACHINE</span><h2>PC Health</h2><p>Read-only resource evidence for Layne and the work happening on this PC.</p></div>
+    <div class="pc-health-toolbar"><span id="pcHealthChecked" aria-live="polite">Not checked yet</span><button id="pcHealthRefresh" type="button" class="secondary">Refresh</button></div>
     <section id="pcHealthStatusCard" class="pc-health-status-card" aria-live="polite"></section>
     <section id="pcHealthHeavyWork" class="pc-health-heavy-work" aria-live="polite"></section>
     <section id="pcHealthCodexStop" class="pc-health-codex-stop" aria-live="polite"></section>
     <section id="pcHealthMetrics" class="pc-health-metric-grid" aria-label="Current PC health metrics"></section>
     <section class="pc-health-panel pc-health-chart-panel">
-      <div class="section-head"><div><span class="eyebrow">LAST 30 MINUTES</span><h3 id="pcHealthChartTitle">CPU trend</h3></div><label class="pc-health-chart-control" for="pcHealthMetricSelect">Metric<select id="pcHealthMetricSelect"><option value="cpuPercent">CPU</option><option value="ramPercent">RAM</option><option value="gpuPercent">GPU</option><option value="vramPercent">VRAM</option><option value="diskActivePercent">Disk</option></select></label></div>
+      <div class="section-head"><div><span class="eyebrow">RECORDED HISTORY</span><h3 id="pcHealthChartTitle">CPU trend</h3></div><label class="pc-health-chart-control" for="pcHealthMetricSelect">Metric<select id="pcHealthMetricSelect"><option value="cpuPercent">CPU</option><option value="ramPercent">RAM</option><option value="gpuPercent">GPU</option><option value="vramPercent">VRAM</option><option value="diskActivePercent">Disk</option></select></label></div>
       <div id="pcHealthChartWrap" class="pc-health-chart-wrap"><canvas id="pcHealthChart" aria-label="PC health trend chart"></canvas><p id="pcHealthChartEmpty" class="quiet-state" hidden>No trend samples yet.</p></div>
+      <p id="pcHealthTrendSummary" class="pc-health-trend-summary"></p>
       <p id="pcHealthChartNote" class="pc-health-chart-note"></p>
+      <details id="pcHealthSampleTable" hidden><summary>Recent recorded samples (up to 20)</summary><div class="pc-health-table-scroll"><table><thead><tr><th scope="col">Recorded time</th><th scope="col">Selected metric</th></tr></thead><tbody></tbody></table></div></details>
     </section>
     <section class="pc-health-panel"><div class="section-head"><div><span class="eyebrow">LAYNE / CODEX</span><h3>Important Processes</h3></div></div><div id="pcHealthProcesses" class="pc-health-process-list"></div></section>
     <section class="pc-health-panel"><div class="section-head"><div><span class="eyebrow">ACTIVITY</span><h3>Notable Events</h3></div><span id="pcHealthEventCount" class="pc-health-count">—</span></div><div id="pcHealthEvents" class="pc-health-event-list"></div></section>
@@ -705,7 +708,7 @@
 <script src="monitor-ui.js?v=53"></script>
 <script src="todos.js?v=68"></script>
 <script type="module" src="network.js?v=1"></script>
-<script type="module" src="pc-health.js?v=4"></script>
+<script type="module" src="pc-health.js?v=5"></script>
 <script type="module" src="ai-ui.js?v=50"></script>
 <script type="module" src="voice-history.js?v=3"></script>
 <script type="module" src="questions-shelf.js?v=9"></script>
