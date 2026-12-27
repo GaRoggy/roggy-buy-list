@@ -12,11 +12,23 @@ let chart = null;
 let pagePromise = null;
 let homePromise = null;
 let refreshTimer = null;
+let currentError = "";
+let currentVersion = 0;
+let pageCheckedAt = null;
+const finite = value => (typeof value === "number" || (typeof value === "string" && value.trim() !== "")) && Number.isFinite(Number(value)) ? Number(value) : null;
+const percent = value => { const n=finite(value);return n!==null && n>=0 && n<=100?n:null; };
+const fresh = () => ["healthy","elevated","critical"].includes(statusState(current));
+const unavailableReason = () => currentError === "AUTHENTICATION_REQUIRED" ? "Sign in to view private PC health." : current?.stale && current.timestamp ? `Last successful update ${ageLabel(current.timestamp)}. Current readings are not verified.` : "Current PC health is unavailable. Try refreshing.";
+function updateRefresh(pending=false) {
+  const button=$("pcHealthRefresh"), checked=$("pcHealthChecked");
+  if (button) {button.disabled=pending;button.textContent=pending?"Refreshing…":"Refresh";}
+  if (checked) checked.textContent=pageCheckedAt?`Last checked ${dateTime(pageCheckedAt)}`:"Not checked yet";
+}
 let codexStopState = { state: "idle", message: "No remote stop requested.", result: null };
 
 function number(value, suffix = "") {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? `${Math.round(parsed * 10) / 10}${suffix}` : "Unavailable";
+  const parsed = finite(value);
+  return parsed !== null ? `${Math.round(parsed * 10) / 10}${suffix}` : "Unavailable";
 }
 function dateTime(value) {
   if (!value) return "Unavailable";
@@ -31,7 +43,7 @@ function ageLabel(value) {
   return seconds < 10 ? "just now" : seconds < 60 ? `${seconds}s ago` : `${Math.round(seconds / 60)}m ago`;
 }
 function statusState(data) {
-  if (!data || data.stale || data.status === "unavailable") return "unavailable";
+  if (!data || data.stale || !data.timestamp || !Number.isFinite(Date.parse(data.timestamp)) || data.status === "unavailable") return "unavailable";
   return ["healthy", "elevated", "critical"].includes(data.status) ? data.status : "unknown";
 }
 function friendlyError(error) {
@@ -71,11 +83,11 @@ function renderHomeCard(data = current) {
   const message = $("homePcHealthMessage");
   const metric = $("homePcHealthMetric");
   if (state === "unavailable" || state === "unknown") {
-    if (message) message.textContent = data?.stale ? `Stale · last update ${ageLabel(data.timestamp)}` : "Sign in to check PC health";
+    if (message) message.textContent = currentError === "AUTHENTICATION_REQUIRED" ? "Sign in to check PC health" : data?.stale && data.timestamp ? `Stale · last update ${ageLabel(data.timestamp)}` : "PC health unavailable";
     if (metric) metric.textContent = "—";
     return;
   }
-  const memory = data.memory?.percent;
+  const memory = percent(data.memory?.percent);
   const suffix = data.heavyWork?.allowed === false ? "Heavy work deferred" : memory != null ? `RAM ${number(memory, "%")}` : dateTime(data.timestamp);
   if (message) message.textContent = `${stateLabels[state]} · ${suffix}`;
   if (metric) metric.textContent = ageLabel(data.timestamp);
@@ -87,15 +99,15 @@ function renderStatus() {
   const state = statusState(current);
   if (state === "unavailable" || state === "unknown") {
     root.dataset.state = "unavailable";
-    root.innerHTML = `<div class="pc-health-status-heading"><span class="pc-health-status-dot" data-state="unavailable" aria-hidden="true"></span><div><span class="eyebrow">PC STATUS</span><h2>Unavailable</h2><p>${esc(current?.stale ? `Last successful update ${ageLabel(current.timestamp)}.` : "Sign in or wait for the local monitor to respond.")}</p></div></div>`;
+    root.innerHTML = `<div class="pc-health-status-heading"><span class="pc-health-status-dot" data-state="unavailable" aria-hidden="true"></span><div><span class="eyebrow">PC STATUS</span><h2>Unavailable</h2><p>${esc(unavailableReason())}</p></div></div>`;
     return;
   }
   root.dataset.state = state;
   root.innerHTML = `<div class="pc-health-status-heading"><span class="pc-health-status-dot" data-state="${state}" aria-hidden="true"></span><div><span class="eyebrow">PC STATUS</span><h2>${esc(stateLabels[state])}</h2><p>Last update ${esc(dateTime(current.timestamp))} · ${esc(ageLabel(current.timestamp))}</p></div></div><div class="pc-health-status-aside"><b>${esc(formatUptime(current.uptimeSeconds))}</b><small>uptime</small><small>Booted ${esc(dateTime(current.bootTime))}</small></div>`;
 }
 function formatUptime(value) {
-  const seconds = Number(value);
-  if (!Number.isFinite(seconds)) return "Unavailable";
+  const seconds = finite(value);
+  if (seconds===null || seconds<0) return "Unavailable";
   const hours = Math.floor(seconds / 3600);
   const days = Math.floor(hours / 24);
   return days ? `${days}d ${hours % 24}h` : `${hours}h ${Math.floor((seconds % 3600) / 60)}m`;
@@ -104,8 +116,8 @@ function renderHeavyWork() {
   const root = $("pcHealthHeavyWork");
   if (!root) return;
   const heavy = current?.heavyWork;
-  if (!heavy) { root.innerHTML = `<span class="eyebrow">HEAVY WORK</span><b>Unavailable</b><p>Resource policy evidence is not available.</p>`; return; }
-  const allowed = heavy.allowed !== false;
+  if (!fresh() || typeof heavy?.allowed !== "boolean") { root.dataset.state="unavailable";root.innerHTML = `<div><span class="eyebrow">HEAVY WORK</span><h3>Unavailable</h3><p>Current resource policy permission is not verified.</p></div>`; return; }
+  const allowed = heavy.allowed;
   const reasons = Array.isArray(heavy.reasons) ? heavy.reasons : [];
   root.dataset.state = allowed ? "allowed" : "deferred";
   root.innerHTML = `<div><span class="eyebrow">HEAVY WORK</span><h3>${allowed ? "ALLOWED" : "DEFERRED"}</h3><p>${esc(allowed ? "The existing LocalAgent resource policy currently permits optional heavy work." : "Optional heavy work is being held until resource headroom returns.")}</p></div>${reasons.length ? `<ul>${reasons.map(reason => `<li>${esc(reason)}</li>`).join("")}</ul>` : ""}`;
@@ -143,16 +155,20 @@ async function requestCodexStop() {
 function renderMetrics() {
   const root = $("pcHealthMetrics");
   if (!root) return;
-  const memory = current?.memory || {}, gpu = current?.gpu || {}, disk = current?.disk || {}, network = current?.network || {};
+  // A stale sample may be useful as history, but never describe it as current.
+  const snapshot=fresh()?current:null;
+  const memory = snapshot?.memory || {}, gpu = snapshot?.gpu || {}, disk = snapshot?.disk || {}, network = snapshot?.network || {};
+  const pct=v=>number(percent(v),"%");
+  const pair=(used,total)=>finite(used)===null||finite(total)===null?"Unavailable":`${number(used)} / ${number(total)} GB`;
   const cells = [
-    ["CPU", number(current?.cpu?.percent, "%"), "system use"],
-    ["Memory", memory.totalGb == null ? "Unavailable" : `${number(memory.usedGb)} / ${number(memory.totalGb)} GB`, memory.percent == null ? "Unavailable" : number(memory.percent, "%")],
-    ["Commit", memory.commitLimitGb == null ? "Unavailable" : `${number(memory.commitUsedGb)} / ${number(memory.commitLimitGb)} GB`, memory.commitPercent == null ? "Unavailable" : number(memory.commitPercent, "%")],
-    ["GPU", number(gpu.percent, "%"), gpu.name || "NVIDIA GPU"],
-    ["VRAM", gpu.vramTotalGb == null ? "Unavailable" : `${number(gpu.vramUsedGb)} / ${number(gpu.vramTotalGb)} GB`, gpu.vramPercent == null ? "Unavailable" : number(gpu.vramPercent, "%")],
-    ["GPU Temp", number(gpu.temperatureC, "°C"), gpu.powerW == null ? "power unavailable" : `${number(gpu.powerW)} W`],
-    ["Disk", disk.activePercent == null ? "Unavailable" : `${number(disk.activePercent, "%")} active`, `Read ${number(disk.readMbps)} MB/s · Write ${number(disk.writeMbps)} MB/s`],
-    ["Network", network.status ? String(network.status).replace(/^./, letter => letter.toUpperCase()) : "Unavailable", network.latencyMs == null ? "Latency unavailable" : `${number(network.latencyMs, " ms")} · ${number(network.packetLossPercent, "%")} loss`],
+    ["CPU", pct(snapshot?.cpu?.percent), "system use"],
+    ["Memory", pair(memory.usedGb,memory.totalGb), memory.percent == null ? "Unavailable" : pct(memory.percent)],
+    ["Commit", pair(memory.commitUsedGb,memory.commitLimitGb), memory.commitPercent == null ? "Unavailable" : pct(memory.commitPercent)],
+    ["GPU", pct(gpu.percent), gpu.name || "Device unreported"],
+    ["VRAM", pair(gpu.vramUsedGb,gpu.vramTotalGb), gpu.vramPercent == null ? "Unavailable" : pct(gpu.vramPercent)],
+    ["GPU Temp", number(gpu.temperatureC, "°C"), gpu.powerW == null ? "power unavailable" : number(gpu.powerW," W")],
+    ["Disk", percent(disk.activePercent)===null?"Unavailable":`${pct(disk.activePercent)} active`, `Read ${number(disk.readMbps," MB/s")} · Write ${number(disk.writeMbps," MB/s")}`],
+    ["Network", network.status ? String(network.status).replace(/^./, letter => letter.toUpperCase()) : "Unavailable", network.latencyMs == null ? "Latency unavailable" : `${number(network.latencyMs, " ms")} · ${pct(network.packetLossPercent)} loss`],
   ];
   root.innerHTML = cells.map(([label, value, note]) => `<article class="pc-health-metric"><span>${esc(label)}</span><b>${esc(value)}</b><small>${esc(note)}</small></article>`).join("");
 }
@@ -160,32 +176,44 @@ function chartColor() { return getComputedStyle(document.documentElement).getPro
 function renderChart() {
   const canvas = $("pcHealthChart"), empty = $("pcHealthChartEmpty"), note = $("pcHealthChartNote");
   const metric = $("pcHealthMetricSelect")?.value || "cpuPercent";
-  const samples = Array.isArray(history?.samples) ? history.samples : [];
-  const values = samples.map(sample => sample?.[metric] == null ? null : Number(sample[metric]));
+  const samples = Array.isArray(history?.samples) ? [...history.samples].sort((a,b)=>(Date.parse(a?.timestamp)||0)-(Date.parse(b?.timestamp)||0)) : [];
+  const values = samples.map(sample => percent(sample?.[metric]));
   const hasPoint = values.some(value => Number.isFinite(value));
   if (chart) { chart.destroy(); chart = null; }
   if (canvas) canvas.hidden = !hasPoint;
-  if (empty) { empty.hidden = hasPoint; empty.textContent = history ? "No trend samples yet." : "PC health history is unavailable."; }
+  if (empty) { empty.hidden = hasPoint; empty.textContent = history ? (samples.length?`No valid ${metricLabels[metric]||"metric"} readings in this history.`:"No trend samples yet.") : "PC health history is unavailable."; }
   $("pcHealthChartTitle").textContent = `${metricLabels[metric] || "CPU"} trend`;
-  if (!hasPoint) return;
-  const labels = samples.map(sample => dateTime(sample.timestamp));
-  if (window.Chart) {
-    chart = new window.Chart(canvas, { type: "line", data: { labels, datasets: [{ label: metricLabels[metric], data: values, borderColor: chartColor(), backgroundColor: chartColor(), pointRadius: 0, borderWidth: 2, spanGaps: false, tension: 0.22 }] }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6, color: "#8b929b" }, grid: { display: false } }, y: { beginAtZero: true, suggestedMax: metric === "diskActivePercent" || metric === "ramPercent" || metric === "gpuPercent" || metric === "vramPercent" ? 100 : undefined, ticks: { color: "#8b929b", callback: value => `${value}%` }, grid: { color: "rgba(139,146,155,.14)" } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => `${context.parsed.y}%` } } } } });
+  const summary=$("pcHealthTrendSummary"), table=$("pcHealthSampleTable");
+  const usable=values.filter(v=>v!==null), last=values.findLastIndex(v=>v!==null);
+  if (note) note.textContent=history?`${usable.length} valid of ${samples.length} reported samples · ${values.length-usable.length} missing/invalid.`:"No current history response.";
+  if (summary) summary.textContent=hasPoint?`Latest ${number(values[last],"%")} at ${dateTime(samples[last]?.timestamp)} · Low ${number(Math.min(...usable),"%")} · High ${number(Math.max(...usable),"%")}`:"";
+  if (table) {
+    table.hidden=!samples.length;
+    const body=table.querySelector("tbody");
+    if (body) body.innerHTML=samples.slice(-20).map((sample,i)=>{const v=values[Math.max(0,samples.length-20)+i];return `<tr><td>${esc(dateTime(sample?.timestamp))}</td><td>${esc(v===null?"Missing / invalid":number(v,"%"))}</td></tr>`}).join("");
   }
-  if (note) note.textContent = `${samples.length} bounded samples · refreshed about every ${history.sampleIntervalSeconds || 7}s.`;
+  if (!hasPoint) return;
+  const labels = samples.map(sample => dateTime(sample?.timestamp));
+  if (window.Chart && canvas) {
+   try {
+    chart = new window.Chart(canvas, { type: "line", data: { labels, datasets: [{ label: metricLabels[metric], data: values, borderColor: chartColor(), backgroundColor: chartColor(), pointRadius: context => values[context.dataIndex]!==null && values[context.dataIndex-1]==null && values[context.dataIndex+1]==null ? 3 : 0, borderWidth: 2, spanGaps: false, tension: 0.22 }] }, options: { responsive: true, maintainAspectRatio: false, interaction: { mode: "index", intersect: false }, scales: { x: { ticks: { maxTicksLimit: 6, color: "#8b929b" }, grid: { display: false } }, y: { beginAtZero: true, max:100, ticks: { color: "#8b929b", callback: value => `${value}%` }, grid: { color: "rgba(139,146,155,.14)" } } }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: context => `${context.parsed.y}%` } } } } });
+   } catch { try{window.Chart.getChart?.(canvas)?.destroy()}catch{}chart=null;if(canvas)canvas.hidden=true;if(empty){empty.hidden=false;empty.textContent="Chart unavailable. Recorded values are in the sample table below.";} }
+  } else {if(canvas)canvas.hidden=true;if(empty){empty.hidden=false;empty.textContent="Chart unavailable. Recorded values are in the sample table below.";}}
+
 }
 function renderProcesses() {
   const root = $("pcHealthProcesses");
   if (!root) return;
-  const items = Array.isArray(current?.importantProcesses) ? current.importantProcesses : [];
+  const items = fresh() && Array.isArray(current?.importantProcesses) ? current.importantProcesses : [];
   if (!items.length) { root.innerHTML = `<p class="quiet-state">Process evidence is unavailable.</p>`; return; }
   const services = new Map((Array.isArray(current?.services) ? current.services : []).map(service => [service.name, service]));
   root.innerHTML = items.map(item => {
     const service = services.get(item.name);
     const serviceRunning = service?.state === "running";
-    const healthy = service?.health !== "unhealthy";
-    const available = Boolean(item.running || (serviceRunning && healthy));
-    const label = item.running ? "Running" : serviceRunning && healthy ? "Service healthy" : item.optional ? "Not running" : "Unavailable";
+    const unhealthy=service?.health==="unhealthy";
+    const healthy=service?.health==="healthy";
+    const available=Boolean(!unhealthy&&(item.running||serviceRunning));
+    const label=unhealthy?"Service unhealthy":serviceRunning&&healthy?"Service healthy":item.running?"Running":serviceRunning?"Service running · health unverified":item.optional?"Not running":"Unavailable";
     return `<article class="pc-health-process" data-running="${available ? "true" : "false"}"><div><b>${esc(item.name)}</b><small>${label}${item.instances ? ` · ${item.instances} instance${item.instances === 1 ? "" : "s"}` : ""}</small></div><span>${item.ramGb == null ? "—" : `${number(item.ramGb)} GB`}<small>${item.cpuPercent == null ? "CPU —" : `CPU ${number(item.cpuPercent, "%")}`}</small></span></article>`;
   }).join("");
 }
@@ -211,15 +239,17 @@ function renderEvents() {
   const root = $("pcHealthEvents");
   if (!root) return;
   const rows = Array.isArray(events?.events) ? events.events : [];
-  $("pcHealthEventCount").textContent = events?.count ?? rows.length;
-  root.innerHTML = rows.length ? rows.map(event => `<article class="pc-health-event" data-severity="${esc(event.severity || "info")}"><span class="pc-health-event-bar" aria-hidden="true"></span><div><b>${esc(event.title || "PC health event")}</b><small>${esc(dateTime(event.timestamp))}</small><p>${esc(event.explanation || "")}</p></div></article>`).join("") : `<p class="quiet-state">No notable PC health changes recorded yet.</p>`;
+  const count=$("pcHealthEventCount");
+  if(count)count.textContent=events?(finite(events.count)>rows.length?`${rows.length} of ${events.count}`:String(rows.length)):"Unavailable";
+  root.innerHTML = rows.length ? rows.map(event => `<article class="pc-health-event" data-severity="${esc(event.severity || "info")}"><span class="pc-health-event-bar" aria-hidden="true"></span><div><b>${esc(event.title || "PC health event")}</b><small>${esc(dateTime(event.timestamp))}</small><p>${esc(event.explanation || "")}</p></div></article>`).join("") : `<p class="quiet-state">${events?"No notable PC health changes recorded yet.":"Event history is unavailable."}</p>`;
 }
 function renderPage() { renderStatus(); renderHeavyWork(); renderCodexStop(); renderMetrics(); renderChart(); renderProcesses(); renderEvents(); renderHomeCard(); }
 function loadHome() {
   if (homePromise) return homePromise;
   homePromise = (async () => {
-    try { current = await fetchHealth("/pc-health"); renderHomeCard(); }
-    catch (error) { current = { status: error.code === "AUTHENTICATION_REQUIRED" ? "unknown" : "unavailable", stale: true }; renderHomeCard(); }
+    const version=++currentVersion;
+    try { const data=await fetchHealth("/pc-health");if(version===currentVersion){current=data;currentError="";renderHomeCard();} }
+    catch (error) { if(version===currentVersion){current={status:"unavailable",stale:true};currentError=error?.code||"PC_HEALTH_UNAVAILABLE";renderHomeCard();} }
   })().finally(() => { homePromise = null; });
   return homePromise;
 }
@@ -227,12 +257,17 @@ async function loadPage() {
   if (pagePromise) return pagePromise;
   pagePromise = (async () => {
     const status = $("pcHealthPageStatus");
+    const version=++currentVersion;
+    updateRefresh(true);
     if (status) status.textContent = "Loading current PC health…";
     try {
       // Load the glanceable current state first. The bridge also serves network,
       // camera, and smart-home reads, so avoid a three-request burst on entry.
       const currentResult = (await Promise.allSettled([fetchHealth("/pc-health")]))[0];
-      current = currentResult.status === "fulfilled" ? currentResult.value : { status: "unavailable", stale: true };
+      if(version===currentVersion){
+        current=currentResult.status==="fulfilled"?currentResult.value:{status:"unavailable",stale:true};
+        currentError=currentResult.status==="fulfilled"?"":currentResult.reason?.code||"PC_HEALTH_UNAVAILABLE";
+      }
       renderPage();
       const [historyResult, eventsResult] = await Promise.allSettled([fetchHealth("/pc-health/history?limit=270"), fetchHealth("/pc-health/events?limit=50")]);
       history = historyResult.status === "fulfilled" ? historyResult.value : null;
@@ -242,13 +277,13 @@ async function loadPage() {
       if (currentResult.status !== "fulfilled") unavailable.push("current status");
       if (historyResult.status !== "fulfilled") unavailable.push("trend history");
       if (eventsResult.status !== "fulfilled") unavailable.push("notable events");
-      if (status) status.textContent = unavailable.length ? `${unavailable.join(" and ")} temporarily unavailable.` : "";
+      if (status) status.textContent = unavailable.length ? `${unavailable.join(", ")} temporarily unavailable.` : "";
     } catch (error) {
-      current = { status: "unavailable", stale: true };
+      if(version===currentVersion){current={status:"unavailable",stale:true};currentError=error?.code||"PC_HEALTH_UNAVAILABLE";}
       history = events = null;
       renderPage();
       if (status) status.textContent = friendlyError(error);
-    } finally { pagePromise = null; }
+    } finally { pagePromise = null;pageCheckedAt=new Date().toISOString();updateRefresh(false); }
   })();
   return pagePromise;
 }
@@ -264,6 +299,7 @@ function stopRefresh() { clearInterval(refreshTimer); refreshTimer = null; }
 
 $("homePcHealthCard")?.addEventListener("click", () => document.querySelector('.drawer-page-tab[data-page="pc-health"]')?.click());
 $("pcHealthMetricSelect")?.addEventListener("change", renderChart);
+$("pcHealthRefresh")?.addEventListener("click", () => loadPage().catch(() => {}));
 window.renderPcHealthPage = () => { activePage = "pc-health"; startRefresh(); loadPage().catch(() => {}); };
 window.addEventListener("roggy-page", event => {
   activePage = event.detail?.page || "home";
